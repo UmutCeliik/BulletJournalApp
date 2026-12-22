@@ -1,41 +1,34 @@
 # Bullet Journal
 
-Windows için kişisel defter uygulaması. Tek `.exe`, kurulum yok, internet gerekmez.
+Chrome'da çalışan kişisel defter. Bilgisayarda ve telefonda açılır, internet yokken de çalışır.
 
-- **Günlük, aylık, gelecek planı, alışkanlık, koleksiyon, dizin** sayfaları
-- **Otomatik taşıma:** bitmeyen günlük iş ertesi gün bugünün sayfasına yazılır, eskisi `>` olur. Aylık işler yeni aya, gelecek planı ayı gelince aylık sayfaya geçer. Uygulama kapalıysa açılışta yapılır.
-- **Hızlı ekleme:** her programda Ctrl+Alt+B ile açılan not kâğıdı; istenirse defter kapalıyken de çalışır
-- **Ay sonu değerlendirmesi:** açık kalan işleri yeni aya taşı ya da bırak
-- **PDF:** bir ayı yazdır ya da PDF olarak kaydet
-- **Google Drive:** "Masaüstü için Google Drive" klasörü üzerinden eşitleme ve 30 günlük yedek
-- **Claude Code:** `claude mcp add --scope user bulletjournal -- "C:\yol\BulletJournal.exe" mcp`
+- **Günün izi:** soldaki her işin yazıldığı andan bittiği ana çizgisi, sağ sayfada aynı satırda durur
+- **Zaman kaydı:** her iş için giriş, taşınma ve bitiş anı; "Geçmişi göster" ile tüm yolculuğu
+- **Yazarken anlar:** "yarın 14:00 diş hekimi" yarının etkinliği olur
+- **Otomatik taşıma:** bitmeyen iş ertesi gün bugüne, bitmeyen aylık iş yeni aya geçer
+- Aylık sayfa, gelecek planı, alışkanlıklar, koleksiyonlar, ay sonu değerlendirmesi, PDF, siyah kâğıt
+- **Google Drive** eşitlemesi, 30 günlük yedek ve **Claude Code** bağlantısı
 
-## Derleme (Go 1.24+)
+## Yayınlama
 
-```
-go test ./...
-go build -trimpath -ldflags "-s -w -H windowsgui" -o BulletJournal.exe .
-```
+Settings > Pages > Source: Deploy from a branch > `main`, `/ (root)` > Save.
+GitHub Free hesabında Pages yalnızca herkese açık repolarda çalışır. Repoda yalnızca kod vardır, defterin içeriği burada durmaz.
 
-Simge eklemek için (isteğe bağlı, Node gerekir):
+## Google Drive
 
-```
-cd araclar
-npm install
-node simge.mjs ../BulletJournal.exe ../app.ico
-```
+Defterde Ayarlar sayfasındaki adımları izle. `drive-koprusu.gs` senin Google hesabında çalışır ve defteri Drive'daki `BulletJournal/defter.json` dosyasında tutar. Anahtar yalnızca kendi köpründe ve bağladığın cihazlarda bulunur; repoya yazma.
 
-## Yapı
+## Geliştirme
+
+Derleme ve bağımlılık yok. Yerelde açmak için `python3 -m http.server`, test için `node --test test/core.test.mjs`.
 
 | Dosya | İş |
 |---|---|
-| `store.go` | Kayıtlar, taşıma kuralları, diske yazma |
-| `sync.go` | Google Drive eşitlemesi ve yedekler |
-| `mcp.go` | Claude Code araçları |
-| `quick_windows.go` | Hızlı ekleme penceresi ve Windows ile başlama |
-| `main.go`, `window.go` | Yerel sunucu ve pencere |
-| `web/` | Defter arayüzü |
+| `core.js` | Kayıtlar, taşıma kuralları, birleştirme, tarih anlama |
+| `store.js` | Tarayıcı kaydı ve Drive eşitlemesi |
+| `app.js`, `style.css`, `index.html` | Arayüz |
+| `sw.js` | Çevrimdışı çalışma |
+| `drive-koprusu.gs` | Google Drive köprüsü |
+| `bullet-journal-mcp.mjs` | Claude Code betiği. `core.js` veya `araclar/mcp-govde.mjs` değişince `node araclar/mcp-birlestir.mjs` ile yenilenir |
 
-Defter `%AppData%\BulletJournal` klasöründe durur. Her bilgisayar Drive'a yalnızca kendi `cihaz-*.json` dosyasını yazar, diğerlerini okuyup kayıt kayıt birleştirir; aynı kayıt iki yerde değiştiyse son değişiklik kalır.
-
-Yazı tipleri: Patrick Hand ve Caveat Brush (SIL Open Font License).
+Aynı kayıt iki cihazda değiştiyse son değişiklik kalır. Yazı tipleri: Patrick Hand ve Caveat Brush (SIL Open Font License).

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#3d625c">
+<title>Bullet Journal</title>
+<link rel="icon" href="simge-192.png">
+<link rel="apple-touch-icon" href="simge-512.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="book">
+  <div class="cover"></div>
+  <div class="stack left"></div><div class="stack right"></div>
+  <section class="page left" id="L"></section>
+  <section class="page right" id="R"></section>
+  <div class="gutter"></div>
+  <div class="ribbon"></div>
+  <nav id="tabs" aria-label="Defter bölümleri"></nav>
+  <div id="sync" role="status"></div>
+</div>
+<div id="toast" role="status" hidden></div>
+<div id="menu" role="menu" hidden></div>
+<div id="print"></div>
+<noscript>Defterin açılması için JavaScript gerekli.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

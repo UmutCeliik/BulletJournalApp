@@ -1,0 +1,213 @@
+// Defterin çekirdeği: kayıtlar, taşıma kuralları, birleştirme, tarih anlama.
+// Tarayıcı, Claude Code betiği ve testler aynı kodu kullanır.
+
+export const MON = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
+export const DAY = ['Pazar','Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi'];
+export const pad = n => String(n).padStart(2, '0');
+export const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const D = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d || 1, 12); };
+export const addD = (s, n) => { const d = D(s); d.setDate(d.getDate() + n); return iso(d); };
+export const addM = (s, n) => { const d = D(s.slice(0, 7)); d.setMonth(d.getMonth() + n); return iso(d).slice(0, 7); };
+export const dayName = d => `${D(d).getDate()} ${MON[D(d).getMonth()]}`;
+export const monName = m => `${MON[+m.slice(5) - 1]} ${m.slice(0, 4)}`;
+export const lower = s => s.toLocaleLowerCase('tr');
+const EPOCH = 1e12; // eski sürümde sıra numarası aynı zamanda giriş anıydı
+
+export const createdOf = r => r.created || (r.order > EPOCH ? r.order : 0);
+export const closedOf = r => r.closed || (r.status && r.status !== 'open' && r.updated > EPOCH ? r.updated : 0);
+
+export function span(ms) {
+  const m = Math.max(0, Math.round(ms / 60000));
+  if (m < 1) return '1 dk’dan kısa';
+  if (m < 60) return m + ' dk';
+  if (m < 1440) return Math.floor(m / 60) + ' sa' + (m % 60 ? ` ${m % 60} dk` : '');
+  const h = Math.round(m / 60); return Math.floor(h / 24) + ' gün' + (h % 24 && h < 24 * 7 ? ` ${h % 24} sa` : '');
+}
+
+/* Kayıt alanları: id, kind (entry|collection|habit|mark|setting), updated, deleted, order, text,
+   type (task|event|note), status (open|done|migrated|scheduled|cancelled), priority,
+   log (day:|month:|future:|col:), from, to, root, carry, auto, on, created (giriş anı), closed (bitiş/taşınma anı) */
+
+const newer = (a, b) => a.updated !== b.updated ? a.updated > b.updated : canon(a) > canon(b);
+const canon = r => JSON.stringify(Object.keys(r).sort().map(k => [k, r[k]]));
+const rid = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+export class Book {
+  constructor(records = [], now = Date.now) { this.now = now; this.db = new Map(records.map(r => [r.id, r])); this.dirty = new Set(); }
+  get today() { return iso(new Date(this.now())); }
+  get(id) { return this.db.get(id); }
+  all(kind) {
+    return [...this.db.values()].filter(r => r.kind === kind && !r.deleted)
+      .sort((a, b) => (a.order || 0) - (b.order || 0) || (a.id < b.id ? -1 : 1));
+  }
+  log(l) { return this.all('entry').filter(r => r.log === l); }
+  put(r) { this.db.set(r.id, r); this.dirty.add(r.id); return r; }
+  touch(r, sys) { r.updated = sys ? r.updated + 1 : Math.max(this.now(), r.updated + 1); this.dirty.add(r.id); }
+  takeDirty() { const d = [...this.dirty].map(id => this.db.get(id)); this.dirty.clear(); return d; }
+  get autoCarry() { return this.db.get('set:autoCarry')?.on !== false; }
+
+  /* dışarıdan gelenleri birleştirir; aynı kayıtta son değişiklik kalır */
+  merge(list) {
+    let n = 0;
+    for (const r of list) {
+      if (!r || !r.id || !r.kind) continue;
+      const old = this.db.get(r.id);
+      if (!old || newer(r, old)) { this.db.set(r.id, { ...r }); this.dirty.add(r.id); n++; }
+    }
+    if (n) this.settle();
+    return n;
+  }
+  settle() { this.reconcile(); this.rollover(); }
+
+  /* Klasik taşıma: eskisi ">" olur, yenisi hedef sayfaya yazılır. Kimlik kök+hedef olduğundan
+     iki cihaz aynı işi taşısa bile tek kopya oluşur. */
+  carry(r, log) {
+    const key = log.slice(log.indexOf(':') + 1), id = `${r.root || r.id}@${key}${log.startsWith('month:') ? 'm' : ''}`;
+    if (id === r.id) return;
+    const at = D(key).setHours(0, 0, 0, 0), c = this.db.get(id);
+    if (!c) this.put({ id, kind: 'entry', updated: at, order: r.order, created: createdOf(r), text: r.text, type: r.type, status: 'open',
+      priority: !!r.priority, log, from: r.id, root: r.root || r.id, carry: (r.carry || 0) + 1, auto: true });
+    else if (c.deleted || c.status === 'done' || c.status === 'cancelled') {
+      Object.assign(c, { deleted: false, status: 'open', closed: 0, text: r.text, auto: false }); this.touch(c);
+    }
+    Object.assign(r, { status: 'migrated', to: id, closed: at }); this.touch(r, true);
+  }
+  rollover() {
+    if (!this.autoCarry) return;
+    const today = this.today, month = today.slice(0, 7);
+    for (const r of this.all('entry')) {
+      if (r.status !== 'open') continue;
+      const [k, key] = r.log.split(':');
+      if (k === 'day' && key < today && r.type === 'task') this.carry(r, 'day:' + today);
+      else if (k === 'month' && key < month && r.type === 'task') this.carry(r, 'month:' + month);
+      else if (k === 'future' && key <= month) this.carry(r, 'month:' + (r.type === 'task' ? month : key));
+    }
+  }
+  /* başka cihazda çoktan bitmiş işin burada otomatik oluşmuş kopyasını kaldırır */
+  reconcile() {
+    const shut = new Set();
+    for (const r of this.db.values()) if (r.kind === 'entry' && !r.deleted && !r.auto && (r.status === 'done' || r.status === 'cancelled')) shut.add(r.root || r.id);
+    for (const r of this.db.values()) if (r.kind === 'entry' && r.auto && !r.deleted && r.status === 'open' && shut.has(r.root || r.id)) { r.deleted = true; this.touch(r, true); }
+  }
+
+  checkLog(l) {
+    const [k, v] = String(l).split(':');
+    if (k === 'day' && /^\d{4}-\d\d-\d\d$/.test(v) && iso(D(v)) === v) return;
+    if ((k === 'month' || k === 'future') && /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) return;
+    if (k === 'col' && this.db.get(v)?.kind === 'collection' && !this.db.get(v).deleted) return;
+    throw new Error('Böyle bir sayfa yok: ' + l);
+  }
+  next(kind) { return Math.max(this.now(), ...[...this.db.values()].filter(r => r.kind === kind).map(r => (r.order || 0) + 1)); }
+  need(id, kind) { const r = this.db.get(id); if (!r || (kind && r.kind !== kind)) throw new Error('Kayıt bulunamadı'); return r; }
+
+  apply(o) {
+    const now = this.now(), text = String(o.text ?? '').trim();
+    const out = this[`op_${o.op}`]?.(o, text, now);
+    if (!out) throw new Error('Bilinmeyen işlem');
+    this.settle();
+    return out;
+  }
+  op_add(o, text, now) {
+    if (!text) throw new Error('Metin boş olamaz');
+    if (!['task', 'event', 'note'].includes(o.type || 'task')) throw new Error('Geçersiz tür');
+    this.checkLog(o.log);
+    return this.put({ id: rid(), kind: 'entry', updated: now, order: this.next('entry'), created: now, text, type: o.type || 'task', status: 'open', priority: !!o.priority, log: o.log });
+  }
+  op_set(o, text, now) {
+    const r = this.need(o.id, 'entry');
+    if (o.text !== undefined && !text) throw new Error('Metin boş olamaz');
+    if (o.status !== undefined) {
+      if (!['open', 'done', 'cancelled'].includes(o.status)) throw new Error('Geçersiz durum');
+      if (r.status === 'migrated' || r.status === 'scheduled') throw new Error('Bu kayıt taşınmış, yeni sayfasındaki kopyasını değiştir');
+      if (r.status !== o.status) { r.closed = o.status === 'open' ? 0 : now; r.created = createdOf(r); }
+      r.status = o.status;
+    }
+    if (o.text !== undefined) r.text = text;
+    if (o.type !== undefined) { if (!['task', 'event', 'note'].includes(o.type)) throw new Error('Geçersiz tür'); r.type = o.type; }
+    if (o.priority !== undefined) r.priority = !!o.priority;
+    r.auto = false; this.touch(r); return r;
+  }
+  op_move(o, text, now) {
+    const r = this.need(o.id, 'entry'); this.checkLog(o.log);
+    if (r.deleted || r.status !== 'open') throw new Error('Yalnızca açık kayıtlar taşınabilir');
+    if (r.log === o.log) return r;
+    const [k, v] = o.log.split(':');
+    const c = this.put({ id: rid(), kind: 'entry', updated: now, order: this.next('entry'), created: createdOf(r), text: r.text, type: r.type, status: 'open', priority: !!r.priority, log: o.log, from: r.id, carry: (r.carry || 0) + 1 });
+    Object.assign(r, { status: k === 'future' || (k === 'month' && v > this.today.slice(0, 7)) ? 'scheduled' : 'migrated', to: c.id, closed: now, auto: false });
+    this.touch(r); return c;
+  }
+  op_delete(o) { const r = this.need(o.id); r.deleted = true; r.auto = false; this.touch(r); return r; }
+  op_restore(o) { const r = this.need(o.id); r.deleted = false; r.auto = false; this.touch(r); return r; }
+  op_addCollection(o, text, now) { return this.named('collection', text, now); }
+  op_addHabit(o, text, now) { return this.named('habit', text, now); }
+  named(kind, text, now) { if (!text) throw new Error('Ad boş olamaz'); return this.put({ id: rid(), kind, updated: now, order: this.next(kind), created: now, text }); }
+  op_rename(o, text) { const r = this.need(o.id); if (!text) throw new Error('Ad boş olamaz'); r.text = text; this.touch(r); return r; }
+  op_mark(o) {
+    this.need(o.id, 'habit'); this.checkLog('day:' + o.date);
+    const id = o.id + '|' + o.date, r = this.db.get(id) || { id, kind: 'mark', updated: 0 };
+    r.on = !!o.on; this.put(r); this.touch(r); return r;
+  }
+  op_autoCarry(o) { const id = 'set:autoCarry', r = this.db.get(id) || { id, kind: 'setting', updated: 0 }; r.on = !!o.on; this.put(r); this.touch(r); return r; }
+
+  /* bir işin ilk girişinden bugüne tüm durakları */
+  chain(id) {
+    let r = this.db.get(id); const seen = new Set(), out = [];
+    while (r?.from && this.db.get(r.from) && !seen.has(r.id)) { seen.add(r.id); r = this.db.get(r.from); }
+    seen.clear();
+    while (r && !seen.has(r.id)) { seen.add(r.id); out.push(r); r = r.to && this.db.get(r.to); }
+    return out;
+  }
+  /* bir ayın işlerini, taşındıkları son yere kadar izleyip toplar */
+  review(m) {
+    const now = this.today.slice(0, 7), next = m >= now ? addM(m, 1) : now, open = new Map();
+    const mine = this.all('entry').filter(r => r.type === 'task' && (r.log.startsWith('day:' + m) || r.log === 'month:' + m));
+    for (const s of mine) {
+      const c = this.chain(s.id), r = c[c.length - 1];
+      if (!r || r.deleted || r.status !== 'open' || /^(col|future):/.test(r.log)) continue;
+      if (r.log.startsWith('day:') && r.log.slice(4) > this.today && r.log.slice(4, 11) > m) continue;
+      open.set(r.id, r);
+    }
+    const done = mine.filter(r => r.status === 'done'), marks = this.all('mark').filter(k => k.on && k.id.split('|')[1].startsWith(m)).map(k => k.id.split('|')[0]);
+    const took = done.map(r => closedOf(r) - createdOf(r)).filter((t, i) => t >= 0 && createdOf(done[i])).sort((a, b) => a - b);
+    return { target: (next > now ? 'future:' : 'month:') + next, open: [...open.values()].sort((a, b) => (b.carry || 0) - (a.carry || 0)), done,
+      dropped: mine.filter(r => r.status === 'cancelled'), median: took.length ? took[took.length >> 1] : null,
+      habits: this.all('habit').map(h => ({ text: h.text, n: marks.filter(x => x === h.id).length })).filter(h => h.n) };
+  }
+}
+
+/* ---- yazarken anlama: "* yarın 14:00 diş hekimi" ---- */
+const TOK = 'a-zçğıöşüâîû0-9';
+export function parseLine(input, today, log, type0 = 'task') {
+  let text = input.trim(), type = type0, marked = type0 !== 'task', priority = false, m;
+  while ((m = text.match(/^([*\-–•oO])\s+(?=\S)/))) {
+    if (m[1] === '*') priority = true; else { type = m[1] === '•' ? 'task' : /o/i.test(m[1]) ? 'event' : 'note'; marked = true; }
+    text = text.slice(m[0].length); if (m[1] !== '*') break;
+  }
+  const plain = { text, type, priority, log, smart: false };
+  if (log.startsWith('col:')) return plain;
+  const low = lower(text); let day = null, cut = null;
+  const tryRe = (re, f) => {
+    if (day) return; const x = low.match(re); if (!x) return;
+    const d = f(x); if (!d) return; day = d; const i = x.index + x[1].length; cut = [i, x.index + x[0].length];
+  };
+  const S = `(^|[^${TOK}])`, E = `(?![${TOK}'’])`, wd = 'pazartesi|salı|çarşamba|perşembe|cumartesi|cuma|pazar';
+  const nextWd = (w, extra = 0) => { const t = DAY.findIndex(x => lower(x) === w), n = (t - D(today).getDay() + 7) % 7 || 7; return addD(today, n + extra); };
+  const thisWeekStart = addD(today, -((D(today).getDay() + 6) % 7));
+  const valid = (y, mo, d) => { const s = `${y}-${pad(mo)}-${pad(d)}`; return mo >= 1 && mo <= 12 && d >= 1 && iso(D(s)) === s ? s : null; };
+  const near = (mo, d) => { const y = +today.slice(0, 4), s = valid(y, mo, d); return s && s >= today ? s : valid(y + 1, mo, d); };
+  tryRe(new RegExp(`${S}(öbür gün|ertesi gün|yarın|bugün)${E}`), x => addD(today, x[2] === 'bugün' ? 0 : x[2] === 'yarın' || x[2] === 'ertesi gün' ? 1 : 2));
+  tryRe(new RegExp(`${S}(\\d{1,3}) (gün|hafta) sonra${E}`), x => addD(today, x[2] * (x[3] === 'hafta' ? 7 : 1)));
+  tryRe(new RegExp(`${S}haftaya (${wd})(?: günü)?${E}`), x => addD(thisWeekStart, 7 + (DAY.findIndex(d => lower(d) === x[2]) + 6) % 7));
+  tryRe(new RegExp(`${S}haftaya${E}`), () => addD(today, 7));
+  tryRe(new RegExp(`${S}(\\d{1,2}) (${MON.map(lower).join('|')})(?: (20\\d\\d))?${E}`), x => { const mo = MON.findIndex(y => lower(y) === x[3]) + 1; return x[4] ? valid(+x[4], mo, +x[2]) : near(mo, +x[2]); });
+  tryRe(new RegExp(`${S}(\\d{1,2})\\.(\\d{1,2})(?:\\.(20\\d\\d))?${E}(?!\\.)`), x => x[4] ? valid(+x[4], +x[3], +x[2]) : (/^\d\d$/.test(x[3]) ? near(+x[3], +x[2]) : null));
+  tryRe(new RegExp(`${S}(${wd}) günü${E}`), x => nextWd(x[2]));
+  // tek başına gün adı yalnızca sonda ya da saatten önceyse tarih sayılır ("pazar alışverişi" değil)
+  tryRe(new RegExp(`${S}(${wd})(?=\\s*$|\\s+\\d{1,2}:\\d\\d)`), x => nextWd(x[2]));
+  const time = (low.match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?![\d'’])/) || []);
+  if (cut) { const t = (text.slice(0, cut[0]) + ' ' + text.slice(cut[1])).replace(/\s+/g, ' ').trim(); if (t) text = t.charAt(0).toLocaleUpperCase('tr') + t.slice(1); else day = null; }
+  if (time[0] && !marked) type = 'event';
+  const to = day ? 'day:' + day : log, smart = (day && to !== log) || type !== plain.type;
+  return smart ? { text, type, priority, log: to, smart: true, literal: plain } : { ...plain, text: day ? text : plain.text };
+}
+export const timeOf = t => { const m = t.match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/); return m ? +m[1] * 60 + +m[2] : null; };
