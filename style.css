@@ -227,7 +227,7 @@ a{color:inherit}
   #tabs button[aria-current]{height:56px;margin-bottom:0;font-size:16px}
   #books{position:sticky;top:0;order:-2;z-index:5;grid-template-columns:1fr 1fr;gap:0;padding-top:env(safe-area-inset-top);background:var(--mat)}
   #books button{width:auto;height:44px;padding:0 0 0 22px;border-radius:0;box-shadow:none;display:flex;align-items:center;gap:8px;opacity:.82}
-  #books button:hover{transform:none}#books [aria-pressed=true]{opacity:1;outline:0;box-shadow:inset 0 -6px 0 #fff}
+  #books button:hover{transform:none}#books [aria-pressed=true]{opacity:1;outline:0;box-shadow:inset 0 -6px 0 #22316b}#books [data-space=is][aria-pressed=true]{box-shadow:inset 0 -6px 0 #f9e27d}
   #sync{position:static;order:3;width:auto;color:var(--pencil);padding:26px 22px 0}
   #toast{bottom:84px;width:max-content;max-width:92vw}
   h1{font-size:34px}
