@@ -11,6 +11,7 @@ const TOOLS = [
   T('ara', 'Tüm defterde metin arar.', { metin: s('Aranacak metin') }, ['metin'], 1),
   T('kayit_ekle', 'Görev, etkinlik veya not ekler.', { metin: s('Metin'), sayfa: s(LOG + '. Varsayılan bugün.'), tur: en('Varsayılan gorev', 'gorev', 'etkinlik', 'not'), onemli: b('Önemli mi') }, ['metin']),
   T('kayit_guncelle', 'Durumu, metni veya önemi değiştirir.', { id: s('Kayıt kimliği'), durum: en('Yeni durum', 'acik', 'bitti', 'iptal'), metin: s('Yeni metin'), onemli: b('Önemli mi') }, ['id']),
+  T('yorum_ekle', 'Açık bir işin altına tarihli yorum ekler. Kapanmış işe eklenemez.', { id: s('Kayıt kimliği'), metin: s('Yorum') }, ['id', 'metin']),
   T('kayit_tasi', 'Açık kaydı başka sayfaya taşır; eskisi taşındı işaretlenir.', { id: s('Kayıt kimliği'), sayfa: s(LOG) }, ['id', 'sayfa']),
   T('koleksiyonlar', 'Koleksiyonları listeler; yeni_ad verilirse önce oluşturur.', { yeni_ad: s('Yeni koleksiyonun adı') }),
   T('aliskanliklar', 'Alışkanlıklar ve bu ay işaretli günler.', {}, [], 1),
@@ -30,7 +31,7 @@ async function call(name, a) {
   const book = new Book((await bridge([])).records || []); book.settle();
   const live = r => !r.log.startsWith('col:') || (book.get(r.log.slice(4)) && !book.get(r.log.slice(4)).deleted);
   const where = l => { const [k, v] = l.split(':'); return k === 'day' ? v : k === 'month' ? 'ay:' + v : k === 'future' ? 'gelecek:' + v : 'koleksiyon:' + (book.get(v)?.text || '?'); };
-  const view = r => ({ id: r.id, metin: r.text, tur: TY[r.type], durum: ST[r.status], sayfa: where(r.log), onemli: r.priority || undefined, tasinma: r.carry || undefined, girildi: at(createdOf(r)), [r.status === 'done' ? 'bitti' : 'kapandi']: r.status === 'open' ? undefined : at(closedOf(r)) });
+  const view = r => ({ id: r.id, metin: r.text, tur: TY[r.type], durum: ST[r.status], sayfa: where(r.log), onemli: r.priority || undefined, tasinma: r.carry || undefined, girildi: at(createdOf(r)), [r.status === 'done' ? 'bitti' : 'kapandi']: r.status === 'open' ? undefined : at(closedOf(r)), yorumlar: book.comments(r).length ? book.comments(r).map(c => ({ zaman: at(c.created), metin: c.text })) : undefined });
   const named = (kind, n) => book.all(kind).find(r => lower(r.text) === lower(String(n).trim()));
   const page = p => {
     p = String(p || 'bugün').trim(); const i = p.indexOf(':'), k = lower(p.slice(0, i)), v = p.slice(i + 1).trim(); let l;
@@ -44,9 +45,10 @@ async function call(name, a) {
     sayfa_oku: () => { const l = page(a.sayfa); return { sayfa: where(l), kayitlar: E(r => r.log === l) }; },
     acik_isler: () => E(r => r.type === 'task' && r.status === 'open'),
     biten_isler: () => { const f = D(a.baslangic).setHours(0, 0, 0, 0), t = D(a.bitis || book.today).setHours(24, 0, 0, 0); return E(r => r.status === 'done' && closedOf(r) >= f && closedOf(r) < t); },
-    ara: () => E(r => lower(r.text).includes(lower(a.metin))),
+    ara: () => E(r => [r, ...book.comments(r)].some(x => lower(x.text).includes(lower(a.metin)))),
     kayit_ekle: () => view(book.apply({ op: 'add', text: a.metin, type: back(TY, a.tur || 'gorev'), priority: a.onemli, log: page(a.sayfa) })),
     kayit_guncelle: () => view(book.apply({ op: 'set', id: a.id, ...(a.metin ? { text: a.metin } : {}), ...(a.durum ? { status: back(ST, a.durum) } : {}), ...(a.onemli !== undefined ? { priority: a.onemli } : {}) })),
+    yorum_ekle: () => { book.apply({ op: 'comment', id: a.id, text: a.metin }); return view(book.chain(a.id).pop()); },
     kayit_tasi: () => view(book.apply({ op: 'move', id: a.id, log: page(a.sayfa) })),
     koleksiyonlar: () => { if (a.yeni_ad && !named('collection', a.yeni_ad)) book.apply({ op: 'addCollection', text: a.yeni_ad }); return book.all('collection').map(c => c.text); },
     aliskanliklar: () => book.all('habit').map(h => ({ ad: h.text, bu_ay: book.all('mark').filter(m => m.on && m.id.startsWith(h.id + '|' + book.today.slice(0, 7))).map(m => m.id.split('|')[1]).sort() })),

@@ -24,7 +24,8 @@ export function span(ms) {
   const h = Math.round(m / 60); return Math.floor(h / 24) + ' gün' + (h % 24 && h < 24 * 7 ? ` ${h % 24} sa` : '');
 }
 
-/* Kayıt alanları: id, kind (entry|collection|habit|mark|setting), updated, deleted, order, text,
+/* Yorum: kind comment, entry = işin ilk kaydının kimliği; iş taşınsa da yorumlar onunla kalır.
+   Kayıt alanları: id, kind (entry|comment|collection|habit|mark|setting), updated, deleted, order, text,
    type (task|event|note), status (open|done|migrated|scheduled|cancelled), priority,
    log (day:|month:|future:|col:), from, to, root, carry, auto, on, created (giriş anı), closed (bitiş/taşınma anı) */
 
@@ -142,6 +143,12 @@ export class Book {
   op_addHabit(o, text, now) { return this.named('habit', text, now); }
   named(kind, text, now) { if (!text) throw new Error('Ad boş olamaz'); return this.put({ id: rid(), kind, updated: now, order: this.next(kind), created: now, text }); }
   op_rename(o, text) { const r = this.need(o.id); if (!text) throw new Error('Ad boş olamaz'); r.text = text; this.touch(r); return r; }
+  op_comment(o, text, now) {
+    const c = this.chain(this.need(o.id, 'entry').id), last = c[c.length - 1];
+    if (!text) throw new Error('Yorum boş olamaz');
+    if (last.status !== 'open') throw new Error('Bu iş kapanmış, yorum eklemek için yeniden aç');
+    return this.put({ id: rid(), kind: 'comment', updated: now, order: this.next('comment'), created: now, text, entry: c[0].id });
+  }
   op_mark(o) {
     this.need(o.id, 'habit'); this.checkLog('day:' + o.date);
     const id = o.id + '|' + o.date, r = this.db.get(id) || { id, kind: 'mark', updated: 0 };
@@ -149,11 +156,11 @@ export class Book {
   }
   op_autoCarry(o) { const id = 'set:autoCarry', r = this.db.get(id) || { id, kind: 'setting', updated: 0 }; r.on = !!o.on; this.put(r); this.touch(r); return r; }
 
+  comments(r) { const root = this.first(r).id; return this.all('comment').filter(c => c.entry === root); }
+  first(r) { const seen = new Set(); while (r.from && this.db.get(r.from) && !seen.has(r.id)) { seen.add(r.id); r = this.db.get(r.from); } return r; }
   /* bir işin ilk girişinden bugüne tüm durakları */
   chain(id) {
-    let r = this.db.get(id); const seen = new Set(), out = [];
-    while (r?.from && this.db.get(r.from) && !seen.has(r.id)) { seen.add(r.id); r = this.db.get(r.from); }
-    seen.clear();
+    let r = this.db.get(id) && this.first(this.db.get(id)); const seen = new Set(), out = [];
     while (r && !seen.has(r.id)) { seen.add(r.id); out.push(r); r = r.to && this.db.get(r.to); }
     return out;
   }

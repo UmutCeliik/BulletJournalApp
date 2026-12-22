@@ -27,7 +27,8 @@ function span(ms) {
   const h = Math.round(m / 60); return Math.floor(h / 24) + ' gün' + (h % 24 && h < 24 * 7 ? ` ${h % 24} sa` : '');
 }
 
-/* Kayıt alanları: id, kind (entry|collection|habit|mark|setting), updated, deleted, order, text,
+/* Yorum: kind comment, entry = işin ilk kaydının kimliği; iş taşınsa da yorumlar onunla kalır.
+   Kayıt alanları: id, kind (entry|comment|collection|habit|mark|setting), updated, deleted, order, text,
    type (task|event|note), status (open|done|migrated|scheduled|cancelled), priority,
    log (day:|month:|future:|col:), from, to, root, carry, auto, on, created (giriş anı), closed (bitiş/taşınma anı) */
 
@@ -145,6 +146,12 @@ class Book {
   op_addHabit(o, text, now) { return this.named('habit', text, now); }
   named(kind, text, now) { if (!text) throw new Error('Ad boş olamaz'); return this.put({ id: rid(), kind, updated: now, order: this.next(kind), created: now, text }); }
   op_rename(o, text) { const r = this.need(o.id); if (!text) throw new Error('Ad boş olamaz'); r.text = text; this.touch(r); return r; }
+  op_comment(o, text, now) {
+    const c = this.chain(this.need(o.id, 'entry').id), last = c[c.length - 1];
+    if (!text) throw new Error('Yorum boş olamaz');
+    if (last.status !== 'open') throw new Error('Bu iş kapanmış, yorum eklemek için yeniden aç');
+    return this.put({ id: rid(), kind: 'comment', updated: now, order: this.next('comment'), created: now, text, entry: c[0].id });
+  }
   op_mark(o) {
     this.need(o.id, 'habit'); this.checkLog('day:' + o.date);
     const id = o.id + '|' + o.date, r = this.db.get(id) || { id, kind: 'mark', updated: 0 };
@@ -152,11 +159,11 @@ class Book {
   }
   op_autoCarry(o) { const id = 'set:autoCarry', r = this.db.get(id) || { id, kind: 'setting', updated: 0 }; r.on = !!o.on; this.put(r); this.touch(r); return r; }
 
+  comments(r) { const root = this.first(r).id; return this.all('comment').filter(c => c.entry === root); }
+  first(r) { const seen = new Set(); while (r.from && this.db.get(r.from) && !seen.has(r.id)) { seen.add(r.id); r = this.db.get(r.from); } return r; }
   /* bir işin ilk girişinden bugüne tüm durakları */
   chain(id) {
-    let r = this.db.get(id); const seen = new Set(), out = [];
-    while (r?.from && this.db.get(r.from) && !seen.has(r.id)) { seen.add(r.id); r = this.db.get(r.from); }
-    seen.clear();
+    let r = this.db.get(id) && this.first(this.db.get(id)); const seen = new Set(), out = [];
     while (r && !seen.has(r.id)) { seen.add(r.id); out.push(r); r = r.to && this.db.get(r.to); }
     return out;
   }
@@ -226,6 +233,7 @@ const TOOLS = [
   T('ara', 'Tüm defterde metin arar.', { metin: s('Aranacak metin') }, ['metin'], 1),
   T('kayit_ekle', 'Görev, etkinlik veya not ekler.', { metin: s('Metin'), sayfa: s(LOG + '. Varsayılan bugün.'), tur: en('Varsayılan gorev', 'gorev', 'etkinlik', 'not'), onemli: b('Önemli mi') }, ['metin']),
   T('kayit_guncelle', 'Durumu, metni veya önemi değiştirir.', { id: s('Kayıt kimliği'), durum: en('Yeni durum', 'acik', 'bitti', 'iptal'), metin: s('Yeni metin'), onemli: b('Önemli mi') }, ['id']),
+  T('yorum_ekle', 'Açık bir işin altına tarihli yorum ekler. Kapanmış işe eklenemez.', { id: s('Kayıt kimliği'), metin: s('Yorum') }, ['id', 'metin']),
   T('kayit_tasi', 'Açık kaydı başka sayfaya taşır; eskisi taşındı işaretlenir.', { id: s('Kayıt kimliği'), sayfa: s(LOG) }, ['id', 'sayfa']),
   T('koleksiyonlar', 'Koleksiyonları listeler; yeni_ad verilirse önce oluşturur.', { yeni_ad: s('Yeni koleksiyonun adı') }),
   T('aliskanliklar', 'Alışkanlıklar ve bu ay işaretli günler.', {}, [], 1),
@@ -245,7 +253,7 @@ async function call(name, a) {
   const book = new Book((await bridge([])).records || []); book.settle();
   const live = r => !r.log.startsWith('col:') || (book.get(r.log.slice(4)) && !book.get(r.log.slice(4)).deleted);
   const where = l => { const [k, v] = l.split(':'); return k === 'day' ? v : k === 'month' ? 'ay:' + v : k === 'future' ? 'gelecek:' + v : 'koleksiyon:' + (book.get(v)?.text || '?'); };
-  const view = r => ({ id: r.id, metin: r.text, tur: TY[r.type], durum: ST[r.status], sayfa: where(r.log), onemli: r.priority || undefined, tasinma: r.carry || undefined, girildi: at(createdOf(r)), [r.status === 'done' ? 'bitti' : 'kapandi']: r.status === 'open' ? undefined : at(closedOf(r)) });
+  const view = r => ({ id: r.id, metin: r.text, tur: TY[r.type], durum: ST[r.status], sayfa: where(r.log), onemli: r.priority || undefined, tasinma: r.carry || undefined, girildi: at(createdOf(r)), [r.status === 'done' ? 'bitti' : 'kapandi']: r.status === 'open' ? undefined : at(closedOf(r)), yorumlar: book.comments(r).length ? book.comments(r).map(c => ({ zaman: at(c.created), metin: c.text })) : undefined });
   const named = (kind, n) => book.all(kind).find(r => lower(r.text) === lower(String(n).trim()));
   const page = p => {
     p = String(p || 'bugün').trim(); const i = p.indexOf(':'), k = lower(p.slice(0, i)), v = p.slice(i + 1).trim(); let l;
@@ -259,9 +267,10 @@ async function call(name, a) {
     sayfa_oku: () => { const l = page(a.sayfa); return { sayfa: where(l), kayitlar: E(r => r.log === l) }; },
     acik_isler: () => E(r => r.type === 'task' && r.status === 'open'),
     biten_isler: () => { const f = D(a.baslangic).setHours(0, 0, 0, 0), t = D(a.bitis || book.today).setHours(24, 0, 0, 0); return E(r => r.status === 'done' && closedOf(r) >= f && closedOf(r) < t); },
-    ara: () => E(r => lower(r.text).includes(lower(a.metin))),
+    ara: () => E(r => [r, ...book.comments(r)].some(x => lower(x.text).includes(lower(a.metin)))),
     kayit_ekle: () => view(book.apply({ op: 'add', text: a.metin, type: back(TY, a.tur || 'gorev'), priority: a.onemli, log: page(a.sayfa) })),
     kayit_guncelle: () => view(book.apply({ op: 'set', id: a.id, ...(a.metin ? { text: a.metin } : {}), ...(a.durum ? { status: back(ST, a.durum) } : {}), ...(a.onemli !== undefined ? { priority: a.onemli } : {}) })),
+    yorum_ekle: () => { book.apply({ op: 'comment', id: a.id, text: a.metin }); return view(book.chain(a.id).pop()); },
     kayit_tasi: () => view(book.apply({ op: 'move', id: a.id, log: page(a.sayfa) })),
     koleksiyonlar: () => { if (a.yeni_ad && !named('collection', a.yeni_ad)) book.apply({ op: 'addCollection', text: a.yeni_ad }); return book.all('collection').map(c => c.text); },
     aliskanliklar: () => book.all('habit').map(h => ({ ad: h.text, bu_ay: book.all('mark').filter(m => m.on && m.id.startsWith(h.id + '|' + book.today.slice(0, 7))).map(m => m.id.split('|')[1]).sort() })),

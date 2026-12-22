@@ -44,6 +44,14 @@ test('iki cihaz: bitmiş iş geri gelmez', () => {
   a.at('2026-12-23T09:05'); for (const s of [a, b, a, b, a]) sync(s);
   for (const s of [a, b]) { eq(page(s, 'day:2026-12-22'), 'x=done,y=migrated'); eq(page(s, 'day:2026-12-23'), 'y=open'); }
 });
+test('yorumlar işle birlikte taşınır, kapanınca durur', () => {
+  const b = mk('2026-12-22T10:00'), a = add(b, 'PoC', 'day:2026-12-22'); b.apply({ op: 'comment', id: a.id, text: 'bir' });
+  b.at('2026-12-23T09:00'); const c = b.log('day:2026-12-23')[0]; b.apply({ op: 'comment', id: c.id, text: 'iki' });
+  const m = b.apply({ op: 'move', id: c.id, log: 'day:2026-12-24' }); b.apply({ op: 'comment', id: a.id, text: 'üç' });
+  eq(b.comments(m).map(x => x.text).join(), 'bir,iki,üç');
+  b.apply({ op: 'set', id: m.id, status: 'done' }); assert.throws(() => b.apply({ op: 'comment', id: m.id, text: 'geç' }), /kapanmış/); eq(b.comments(m).length, 3);
+  b.apply({ op: 'set', id: m.id, status: 'open' }); b.apply({ op: 'comment', id: m.id, text: 'dört' }); eq(b.comments(a).length, 4);
+});
 test('köprü: anahtar, eski defter, yedek', () => {
   const old = JSON.stringify([{ id: 'e1', kind: 'entry', updated: 1797930000000, order: 1797920000000, text: 'exe kaydı', type: 'task', status: 'done', log: 'day:2026-12-22' }]);
   const g = fakeDrive(KEY, { 'cihaz-abc.json': old, 'cihaz-yarim.json': '[{' }), post = o => JSON.parse(g.post(JSON.stringify(o)));

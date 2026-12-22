@@ -7,7 +7,7 @@ const DS = ['Pz','Pt','Sa','Ça','Pe','Cu','Ct'], HC = ['--mint','--pink','--sky
 const hm = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const dt = ms => { const d = iso(new Date(ms)); return (d === today() ? 'bugün' : dayName(d) + (d.slice(0, 4) === today().slice(0, 4) ? '' : ' ' + d.slice(0, 4))) + ' ' + hm(ms); };
 const phone = matchMedia('(max-width:760px)');
-let B, V = { p: 'gun', k: null }, edit = null, draft = {}, ntype = {}, q = '', busy = false, fresh = null, seen = '', invite = null;
+let B, V = { p: 'gun', k: null }, edit = null, draft = {}, ntype = {}, q = '', busy = false, thread = null, fresh = null, seen = '', invite = null;
 const today = () => B.today;
 
 const I = {
@@ -15,7 +15,7 @@ const I = {
   mig: '<path d="M8 5.2 17.4 12 7.6 18.8"/>', sch: '<path d="M16.4 5.2 7 12l9.6 6.8"/>',
   ev: '<path d="M12.6 6C8.8 5.7 6 8.4 6 12s2.7 6.200 6.200 6.100S18.200 15.300 18 11.800 15.400 6.100 11.500 6.100"/>', note: '<path d="M5.500 12.300 18.500 11.700"/>',
   more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g>',
-  prev: '<path d="M15 5 8 12l7 7"/>', next: '<path d="m9 5 7 7-7 7"/>',
+  prev: '<path d="M15 5 8 12l7 7"/>', next: '<path d="m9 5 7 7-7 7"/>', com: '<path d="M5 5.500h14.200v10H11l-4.300 3.800v-3.800H5z"/>',
 };
 const svg = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const glyph = r => r.status === 'migrated' ? 'mig' : r.status === 'scheduled' ? 'sch' : r.type === 'event' ? 'ev' : r.type === 'note' ? 'note' : r.status === 'done' ? 'x' : 'dot';
@@ -42,13 +42,25 @@ function entry(r, o = {}) {
   const bullet = r.type === 'task' && (r.status === 'open' || r.status === 'done')
     ? `<button class="b" data-a="toggle" aria-label="${r.status === 'done' ? 'Yeniden aç' : 'Bitti olarak işaretle'}">${svg(glyph(r))}</button>` : `<span class="b">${svg(glyph(r))}</span>`;
   const star = `<span class="star">${r.priority ? '*' : ''}</span>`;
-  if (edit === r.id) return `<div class="e" data-id="${esc(r.id)}">${star}${bullet}<input data-k="edit" value="${esc(r.text)}" aria-label="Kaydı düzenle"></div>`;
+  if (edit === r.id) return `<div class="e" data-id="${esc(r.id)}">${star}${bullet}<textarea rows="1" data-k="edit" enterkeyhint="done" aria-label="Kaydı düzenle">${esc(r.text)}</textarea></div>`;
   let x = '';
   if (o.where) x = `<button class="where" data-a="goto" data-log="${esc(r.log)}">${esc(logTitle(r.log))}</button>`;
   else if (moved && byId(r.to) && !byId(r.to).deleted) x = `<button class="where" data-a="goto" data-log="${esc(byId(r.to).log)}">${esc(logTitle(byId(r.to).log))}</button>`;
   else if (r.carry && r.status === 'open') x = `<span class="tally ${r.carry > 2 ? 'many' : ''}">${r.carry} kez taşındı${r.carry > 2 ? ', hâlâ gerekli mi?' : ''}</span>`;
   const w = whenText(r); if (w) x += `<span class="when">${w}</span>`;
-  return `<div class="e ${cls}${fresh === r.id ? ' fresh' : ''}" data-id="${esc(r.id)}" ${r.status === 'open' ? 'draggable="true"' : ''} title="${esc(fullWhen(r))}">${star}${bullet}<div class="t" data-a="edit"><span>${esc(r.text)}</span>${x}</div><button class="more" data-a="menu" aria-label="Seçenekler">${svg('more')}</button></div>`;
+  return `<div class="e ${cls}${fresh === r.id ? ' fresh' : ''}" data-id="${esc(r.id)}" ${r.status === 'open' ? 'draggable="true"' : ''} title="${esc(fullWhen(r))}">${star}${bullet}<div class="t" data-a="edit"><span>${esc(r.text)}</span>${x}</div>${moved ? '' : comBtn(r)}<button class="more" data-a="menu" aria-label="Seçenekler">${svg('more')}</button></div>` + (moved ? '' : threadHtml(r, o.print));
+}
+/* ---- yorumlar: iş kapanana kadar altına yazılır, taşınınca onunla gider ---- */
+function comBtn(r) {
+  const n = B.comments(r).length; if (!n && (r.status !== 'open' || r.type === 'note')) return '';
+  return `<button class="more com${n ? ' has' : ''}" data-a="thread" aria-expanded="${thread === B.first(r).id}" aria-label="${n ? `${n} yorum` : 'Yorum ekle'}" title="${n ? `${n} yorum` : 'Yorum ekle'}">${svg('com')}${n ? `<span>${n}</span>` : ''}</button>`;
+}
+function threadHtml(r, all) {
+  const cs = B.comments(r), root = B.first(r).id, on = thread === root, open = r.status === 'open'; if (!cs.length && !on) return '';
+  const show = on || all ? cs : cs.slice(-2), hid = cs.length - show.length, k = 'com ' + root;
+  return `<div class="thread" data-id="${esc(r.id)}">${hid ? `<button class="older" data-a="thread">Önceki ${hid} yorumu göster</button>` : ''}${show.map(c => `<div class="cm" data-id="${esc(c.id)}"><small>${dt(c.created)}</small>${edit === c.id
+    ? `<textarea rows="1" data-k="edit" enterkeyhint="done" aria-label="Yorumu düzenle">${esc(c.text)}</textarea>` : `<span class="ct" ${open ? 'data-a="cedit"' : ''}>${esc(c.text)}</span>${open && !all ? '<button class="cdel" data-a="cdel">Sil</button>' : ''}`}</div>`).join('')}${on && !all ? (open
+    ? `<div class="cm"><textarea rows="1" data-k="${esc(k)}" enterkeyhint="done" autocomplete="off" placeholder="Yorum yaz, Enter ile ekle" aria-label="Yorum ekle">${esc(draft[k] || '')}</textarea></div>` : '<div class="cm"><small>İş kapandı. Yorum eklemek için yeniden aç.</small></div>') : ''}</div>`;
 }
 const TY = { task: ['dot', 'görev'], event: ['ev', 'etkinlik'], note: ['note', 'not'] };
 function tipHtml(log) {
@@ -58,7 +70,7 @@ function tipHtml(log) {
 }
 function adder(log, ph) {
   const t = ntype[log] || 'task';
-  return `<div class="e new" data-log="${esc(log)}"><span class="star"></span><button class="b" data-a="ntype" title="Tür: ${TY[t][1]}. Değiştirmek için tıkla" aria-label="Tür: ${TY[t][1]}">${svg(TY[t][0])}</button><input data-k="add ${esc(log)}" enterkeyhint="done" autocomplete="off" value="${esc(draft[log] || '')}" placeholder="${ph || 'Yaz, Enter ile ekle'}" aria-label="${esc(logTitle(log))} sayfasına ekle"></div><div class="tipbox" data-tip="${esc(log)}">${tipHtml(log)}</div>`;
+  return `<div class="e new" data-log="${esc(log)}"><span class="star"></span><button class="b" data-a="ntype" title="Tür: ${TY[t][1]}. Değiştirmek için tıkla" aria-label="Tür: ${TY[t][1]}">${svg(TY[t][0])}</button><textarea rows="1" data-k="add ${esc(log)}" enterkeyhint="done" autocomplete="off" placeholder="${ph || 'Yaz, Enter ile ekle'}" aria-label="${esc(logTitle(log))} sayfasına ekle">${esc(draft[log] || '')}</textarea></div><div class="tipbox" data-tip="${esc(log)}">${tipHtml(log)}</div>`;
 }
 const list = (l, ph) => inLog(l).map(r => entry(r)).join('') + adder(l, ph);
 const head = (t, hl, sub, nav) => `<div class="head">${t ? `<h1 style="--hl:var(${hl})">${esc(t)}</h1>` : ''}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}${nav ? `<span class="nav">${nav}</span>` : ''}</div>`;
@@ -119,7 +131,7 @@ const P = {
     return [head('Alışkanlıklar', '--lilac', monName(m), btnPrev) + grid(1, 15, true) + `<div class="line" style="margin-top:var(--g)"><input data-k="habit" value="${esc(draft.habit || '')}" placeholder="Yeni alışkanlık yaz, Enter ile ekle" aria-label="Yeni alışkanlık"></div>`, head('', '', '', btnNext) + grid(16, n, false)];
   },
   dizin() {
-    const cs = recs('collection'), f = q.trim(), hit = f ? recs('entry').filter(r => live(r) && lower(r.text).includes(lower(f))).reverse().slice(0, 60) : [];
+    const cs = recs('collection'), f = q.trim(), hit = f ? recs('entry').filter(r => live(r) && [r, ...(['migrated', 'scheduled'].includes(r.status) ? [] : B.comments(r))].some(x => lower(x.text).includes(lower(f)))).reverse().slice(0, 60) : [];
     const months = [...new Set(recs('entry').filter(r => /^(day|month):/.test(r.log)).map(r => r.log.split(':')[1].slice(0, 7)))].sort().reverse();
     const row = (l, t, c) => `<button class="idx" data-a="goto" data-log="${esc(l)}" ${l.startsWith('col') ? `data-drop="${esc(l)}"` : ''}><span>${esc(t)}</span><span>${c}</span></button>`;
     const key = [['dot', 'Görev'], ['x', 'Bitti'], ['mig', 'Başka sayfaya taşındı'], ['sch', 'Gelecek bir aya planlandı'], ['ev', 'Etkinlik'], ['note', 'Not']];
@@ -164,7 +176,7 @@ function drawTrace() {
   const W = $('#R').clientWidth - parseFloat(getComputedStyle($('#R')).paddingLeft) - parseFloat(getComputedStyle($('#R')).paddingRight), H = $('#L .rows').offsetHeight;
   const day = ms => (ms - t0) / 36e5, items = rows.map(e => [byId(e.dataset.id), e.offsetTop - top + 13]).filter(x => x[0]);
   let a = 7, b = 23; const see = h => { if (h >= 0 && h < 24) { a = Math.min(a, Math.floor(h)); b = Math.max(b, Math.ceil(h + .3)); } };
-  items.forEach(([r]) => { see(day(createdOf(r))); if (closedOf(r)) see(day(closedOf(r))); }); if (d === t) see(day(now)); b = Math.min(24, b);
+  items.forEach(([r]) => { see(day(createdOf(r))); if (closedOf(r)) see(day(closedOf(r))); B.comments(r).forEach(c => see(day(c.created))); }); if (d === t) see(day(now)); b = Math.min(24, b);
   const X = h => (Math.min(Math.max(h, a), b) - a) / (b - a) * W, big = Math.max(H, 26 * 6);
   let o = '';
   for (let h = Math.ceil(a / 3) * 3; h <= b; h += 3) o += `<path class="ax" d="M${X(h)} -4V${big}"/><text x="${X(h)}" y="-9" text-anchor="middle">${pad(h % 24)}</text>`;
@@ -181,6 +193,7 @@ function drawTrace() {
       const lab = r.status === 'done' ? (inDay ? `${hm(e)}, ${span(e - c)}` : dt(e)) : r.status === 'open' && ch < 0 ? span(now - c) + ' oldu' : '';
       if (lab) k += x2 + 14 + lab.length * 7 < W ? `<text x="${x2 + 14}" y="${y + 5}">${esc(lab)}</text>` : x1 - 14 - lab.length * 7 > 0 ? `<text x="${x1 - 12}" y="${y + 5}" text-anchor="end">${esc(lab)}</text>` : `<text x="${(x1 + x2) / 2}" y="${y + 5}" text-anchor="middle" style="fill:var(--ink)">${esc(lab)}</text>`;
     }
+    for (const c of B.comments(r)) { const h = day(c.created); if (h >= 0 && h < 24 && r.type === 'task') k += `<path d="M${X(h)} ${y - 9}v18" style="stroke-width:2.6"/>`; }
     if (k) o += `<g data-id="${esc(r.id)}">${k}</g>`;
   }
   if (d === t) { const x = X(day(now)); o += `<path class="nowl" d="M${x} -4V${big}"/>`; }
@@ -188,8 +201,12 @@ function drawTrace() {
   $('#R .space').style.height = Math.ceil((big + 26) / 26) * 26 + 'px';
 }
 
+/* yazı alanı metinle birlikte büyür, uzun kayıt alt satıra geçer */
+function grow(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
+const growAll = () => document.querySelectorAll('#L textarea,#R textarea').forEach(grow);
+
 /* ---- çizme ---- */
-const field = k => [...document.querySelectorAll('#L input,#R input')].find(i => i.dataset.k === k);
+const field = k => [...document.querySelectorAll('#L [data-k],#R [data-k]')].find(i => i.dataset.k === k);
 const draftKey = k => ({ habit: 'habit', col: 'col', drive: 'drive', join: 'join' })[k];
 function render() {
   if (!B) return;
@@ -199,10 +216,10 @@ function render() {
   const sc = [$('#L').scrollTop, $('#R').scrollTop], [l, r] = P[V.p]();
   $('#book').dataset.p = V.p;
   busy = true; $('#L').innerHTML = l; $('#R').innerHTML = r; busy = false; fresh = null;
-  drawTrace();
+  growAll(); drawTrace();
   $('#L').scrollTop = sc[0]; $('#R').scrollTop = sc[1];
   $('#tabs').innerHTML = TABS.map(([p, t, c]) => `<button data-a="tab" data-p="${p}" ${p === 'ay' ? `data-drop="month:${today().slice(0, 7)}"` : p === 'gelecek' ? `data-drop="future:${addM(today(), 1)}"` : p === 'gun' ? `data-drop="day:${today()}"` : ''} style="--c:var(${c})" ${p === (PARENT[V.p] || V.p) ? 'aria-current="page"' : ''}>${t}</button>`).join('');
-  if (keep) { const n = field(keep.k); if (n) { if (keep.k === 'edit') n.value = keep.v; n.focus({ preventScroll: true }); n.setSelectionRange(keep.a, keep.b); } }
+  if (keep) { const n = field(keep.k); if (n) { if (keep.k === 'edit') { n.value = keep.v; grow(n); drawTrace(); } n.focus({ preventScroll: true }); n.setSelectionRange(keep.a, keep.b); } }
   else if (af) [...document.querySelectorAll(`#book [data-a="${af[0]}"]`)].find(n => n.closest('[data-id]')?.dataset.id === af[1] && n.dataset.d === af[2])?.focus({ preventScroll: true });
   drawSync();
 }
@@ -247,14 +264,15 @@ function openMenu(btn, html, id, wide) {
 const mi = (a, t, x = '') => `<button role="menuitem" data-m="${a}" ${x}>${esc(t)}</button>`;
 function entryMenu(b, r) {
   let h = ''; const t = today(), to = (l, x) => r.log === l ? '' : mi('move', x, `data-log="${l}"`);
-  if (r.status === 'open') h = mi('pri', r.priority ? 'Önemli işaretini kaldır' : 'Önemli yap') + '<hr>' + to('day:' + t, 'Bugüne taşı') + to('day:' + addD(t, 1), 'Yarına taşı') + mi('pick', 'Başka güne taşı…') + to('month:' + t.slice(0, 7), 'Bu ayın işlerine taşı') + mi('fut', 'Gelecek bir aya planla…') + (recs('collection').length ? mi('cols', 'Koleksiyona taşı…') : '') +
+  if (r.status === 'open') h = (r.type === 'note' ? '' : mi('com', 'Yorum ekle')) + mi('pri', r.priority ? 'Önemli işaretini kaldır' : 'Önemli yap') + '<hr>' + to('day:' + t, 'Bugüne taşı') + to('day:' + addD(t, 1), 'Yarına taşı') + mi('pick', 'Başka güne taşı…') + to('month:' + t.slice(0, 7), 'Bu ayın işlerine taşı') + mi('fut', 'Gelecek bir aya planla…') + (recs('collection').length ? mi('cols', 'Koleksiyona taşı…') : '') +
     '<hr>' + Object.entries(TY).filter(([k]) => k !== r.type).map(([k, x]) => mi('type', x[1][0].toLocaleUpperCase('tr') + x[1].slice(1) + ' yap', `data-t="${k}"`)).join('') + '<hr>' + mi('cancel', 'Bırak');
   else if (r.status === 'cancelled' || r.status === 'done') h = mi('reopen', 'Yeniden aç');
   openMenu(b, h + mi('hist', 'Geçmişi göster') + mi('del', 'Sil'), r.id);
 }
 function histHtml(id) {
-  const c = B.chain(id), f = c[0], l = c[c.length - 1], w = (ms, t) => `<div>${t}<small>${ms ? dt(ms) : 'zamanı bilinmiyor'}</small></div>`; let o = w(createdOf(f), `${esc(logTitle(f.log))} sayfasına yazıldı`);
-  for (let i = 1; i < c.length; i++) o += w(closedOf(c[i - 1]), `${esc(logTitle(c[i].log))} sayfasına ${c[i - 1].status === 'scheduled' ? 'planlandı' : 'taşındı'}`);
+  const c = B.chain(id), f = c[0], l = c[c.length - 1], w = (ms, t) => `<div>${t}<small>${ms ? dt(ms) : 'zamanı bilinmiyor'}</small></div>`; let o = [[createdOf(f), w(createdOf(f), `${esc(logTitle(f.log))} sayfasına yazıldı`)]];
+  for (let i = 1; i < c.length; i++) o.push([closedOf(c[i - 1]), w(closedOf(c[i - 1]), `${esc(logTitle(c[i].log))} sayfasına ${c[i - 1].status === 'scheduled' ? 'planlandı' : 'taşındı'}`)]);
+  B.comments(l).forEach(x => o.push([x.created, w(x.created, `“${esc(x.text)}”`)])); o = o.sort((a, b) => a[0] - b[0]).map(x => x[1]).join('');
   if (l.status === 'done') o += w(closedOf(l), 'Bitti' + (createdOf(f) ? `, toplam ${span(closedOf(l) - createdOf(f))}` : '')); else if (l.status === 'cancelled') o += w(closedOf(l), 'Bırakıldı');
   else if (l.type === 'task' && createdOf(f)) o += `<div>Hâlâ açık<small>${span(B.now() - createdOf(f))} geçti</small></div>`;
   return `<div class="hist" style="padding:0 10px;border:0;margin:0"><b>${esc(l.text)}</b>${o}</div>` + mi('close', 'Kapat');
@@ -269,7 +287,7 @@ async function move(id, log) { const from = byId(id).log; if (from !== log && aw
 async function copy(t, ok) { try { await navigator.clipboard.writeText(t); toast(ok); } catch { openMenu($('#tabs'), `<label style="padding:0 10px">Kopyalanamadı, buradan al:<input readonly value="${esc(t)}"></label>`, ''); $('#menu input').select(); } }
 
 function printMonth(m) {
-  const v = B.review(m), E = a => a.map(r => entry(r)).join(''), days = [...Array(daysIn(m))].map((_, i) => `${m}-${pad(i + 1)}`), sec = (t, h) => h ? `<section><h2>${t}</h2>${h}</section>` : '';
+  const v = B.review(m), E = a => a.map(r => entry(r, { print: 1 })).join(''), days = [...Array(daysIn(m))].map((_, i) => `${m}-${pad(i + 1)}`), sec = (t, h) => h ? `<section><h2>${t}</h2>${h}</section>` : '';
   const ms = new Set(recs('mark').filter(r => r.on).map(r => r.id)), hs = recs('habit');
   const hab = v.habits.length ? `<div class="hab" style="grid-template-columns:28mm repeat(${days.length},1fr)"><span></span>${days.map((_, i) => `<span class="h">${i + 1}</span>`).join('')}${hs.map((h, j) => `<span class="n">${esc(h.text)}</span>${days.map(d => `<span class="c${ms.has(h.id + '|' + d) ? ' on' : ''}" style="--h:var(${HC[j % 6]})"></span>`).join('')}`).join('')}</div>` : '';
   const sum = [`${v.done.length} iş bitti`, v.dropped.length && `${v.dropped.length} iş bırakıldı`, v.open.length && `${v.open.length} iş açık`].filter(Boolean).join(', ');
@@ -290,6 +308,7 @@ $('#menu').addEventListener('click', async ev => {
   closeMenu();
   if (a === 'pickok' && v) move(id, 'day:' + v);
   if (a === 'move') move(id, b.dataset.log);
+  if (a === 'com') openThread(r);
   if (a === 'pri') op({ op: 'set', id, priority: !r.priority });
   if (a === 'type') op({ op: 'set', id, type: b.dataset.t });
   if (a === 'cancel') op({ op: 'set', id, status: 'cancelled' });
@@ -305,7 +324,10 @@ $('#menu').addEventListener('keydown', e => {
 /* ---- olaylar ---- */
 document.addEventListener('pointerdown', e => { if (!$('#menu').hidden && !e.target.closest('#menu')) closeMenu(); });
 const book = $('#book');
+function openThread(r) { thread = B.first(r).id; render(); field('com ' + thread)?.focus(); }
 const ACT = {
+  thread: (b, id, r) => { if (thread === B.first(r).id) { thread = null; render(); } else openThread(r); },
+  cedit: (b, id) => { edit = id; render(); const i = field('edit'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, cdel: (b, id) => remove(id, 'Yorum'),
   tab: b => openTab(b.dataset.p), prev: () => step(-1), next: () => step(1), goto: b => openLog(b.dataset.log),
   toggle: (b, id, r) => { fresh = r.status === 'done' ? null : id; op({ op: 'set', id, status: r.status === 'done' ? 'open' : 'done' }); },
   edit: (b, id, r) => { if (r.status === 'migrated' || r.status === 'scheduled') return; edit = id; render(); const i = field('edit'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); },
@@ -338,33 +360,40 @@ book.addEventListener('change', async e => {
   try { const l = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(l) || !l.every(r => r && typeof r.id === 'string' && typeof r.kind === 'string' && Number.isFinite(r.updated) && (r.kind !== 'entry' || (typeof r.log === 'string' && typeof r.text === 'string')))) throw 0; const n = B.merge(l); await st.commit(); render(); toast(n ? `${n} kayıt yüklendi.` : 'Dosyadaki her şey zaten defterde.'); }
   catch { toast('Bu dosya bir defter dosyası değil.'); }
 });
-async function saveEdit(i) { if (!edit) return; const id = edit, v = i.value.trim(); edit = null; if (v && v !== byId(id).text) await op({ op: 'set', id, text: v }); else render(); }
+async function saveEdit(i) { if (!edit) return; const id = edit, v = i.value.trim(); edit = null; if (v && v !== byId(id).text) await op({ op: byId(id).kind === 'comment' ? 'rename' : 'set', id, text: v }); else render(); }
 book.addEventListener('focusout', e => { if (!busy && e.target.dataset.k === 'edit') saveEdit(e.target); });
 book.addEventListener('input', e => {
-  const k = e.target.dataset.k || '', v = e.target.value;
+  const f = e.target, k = f.dataset.k || '';
+  if (f.tagName === 'TEXTAREA') {
+    if (/[\r\n]/.test(f.value)) { const c = f.selectionStart; f.value = f.value.replace(/\s*[\r\n]+\s*/g, ' '); f.setSelectionRange(c, c); } // yapıştırılan satırlar tek kayıtta birleşir
+    const h = f.style.height; grow(f); if (h !== f.style.height) drawTrace();
+  }
+  const v = f.value;
   if (k.startsWith('add ')) { const l = k.slice(4); draft[l] = v; document.querySelectorAll('[data-tip]').forEach(x => { if (x.dataset.tip === l) x.innerHTML = tipHtml(l); }); }
+  else if (k.startsWith('com ')) draft[k] = v;
   else if (k === 'search') { q = v; if (!e.isComposing) render(); } else if (draftKey(k)) draft[k] = v;
 });
 async function add(log, literal) {
   const v = draft[log] || '', p = parseLine(v, today(), log, ntype[log]), x = literal && p.literal ? p.literal : p; if (!x.text) return;
-  draft[log] = ''; const i = field('add ' + log); if (i) i.value = '';
+  draft[log] = ''; const i = field('add ' + log); if (i) { i.value = ''; grow(i); }
   if (!await op({ op: 'add', log: x.log, text: x.text, type: x.type, priority: x.priority })) { draft[log] = v; render(); return; }
   field('add ' + log)?.focus({ preventScroll: true }); field('add ' + log)?.scrollIntoView({ block: 'nearest' });
   if (x.log !== log) toast(`${dayName(x.log.slice(4))} sayfasına yazıldı.`, () => openLog(x.log), 'Sayfayı aç');
 }
 book.addEventListener('keydown', async e => {
-  const i = e.target, k = i.dataset.k || ''; if (k === 'edit' && e.key === 'Escape') { edit = null; render(); return; }
-  if (e.key !== 'Enter' || e.isComposing || !k) return; if (k === 'edit') return saveEdit(i);
+  const i = e.target, k = i.dataset.k || ''; if (k.startsWith('com ') && e.key === 'Escape') { thread = null; render(); return; } if (k === 'edit' && e.key === 'Escape') { edit = null; render(); return; }
+  if (e.key !== 'Enter' || e.isComposing || !k) return; e.preventDefault(); if (k === 'edit') return saveEdit(i);
   const v = i.value.trim(); if (!v) return;
   if (k.startsWith('add ')) return add(k.slice(4), e.shiftKey);
+  if (k.startsWith('com ')) { draft[k] = i.value = ''; if (!await op({ op: 'comment', id: i.closest('[data-id]').dataset.id, text: v })) draft[k] = v; field(k)?.focus({ preventScroll: true }); field(k)?.scrollIntoView({ block: 'nearest' }); }
   if (k === 'habit') { draft.habit = i.value = ''; op({ op: 'addHabit', text: v }); }
   if (k === 'col') { draft.col = i.value = ''; const c = await op({ op: 'addCollection', text: v }); if (c) go({ p: 'kol', k: c.id }); }
   if (k === 'drive') link(v); if (k === 'join') link(v, null, true);
 });
-const newLine = () => { let n = document.querySelector('#L .new input,#R .new input'); if (!n) { openTab('gun'); n = $('#L .new input'); } n.focus(); };
+const newLine = () => { let n = document.querySelector('#L .new textarea,#R .new textarea'); if (!n) { openTab('gun'); n = $('#L .new textarea'); } n.focus(); };
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (!$('#menu').hidden) { closeMenu(); menuFrom?.isConnected && menuFrom.focus(); } else document.activeElement?.blur(); return; }
-  if (e.target.tagName === 'INPUT' || e.ctrlKey || e.altKey || e.metaKey || !$('#menu').hidden || !B) return;
+  if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.altKey || e.metaKey || !$('#menu').hidden || !B) return;
   if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); else if (/^b$/i.test(e.key)) openTab('gun');
   else if (e.key === '/') { e.preventDefault(); openTab('dizin'); field('search')?.focus(); } else if (/^n$/i.test(e.key)) { e.preventDefault(); newLine(); }
 });
@@ -394,7 +423,7 @@ async function tick() {
   try { await st.open(); } catch { document.body.textContent = 'Defter açılamadı. Tarayıcı bu sitenin veri saklamasına izin vermiyor; gizli pencerede olmadığından emin ol.'; return; }
   B = st.book; seen = B.today; V.k = B.today; readInvite(); if (invite) V = { p: 'ayar' }; render();
   st.addEventListener('change', () => { if (V.p === 'ayar' || !st.busy) render(); else drawSync(); });
-  document.fonts.ready.then(drawTrace); addEventListener('resize', drawTrace); phone.addEventListener('change', render);
+  const fit = () => { growAll(); drawTrace(); }; document.fonts.ready.then(fit); addEventListener('resize', fit); phone.addEventListener('change', render);
   setInterval(tick, 20000); setInterval(() => document.visibilityState === 'visible' && st.sync(), 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tick(); st.sync(); } else st.flush(); });
   addEventListener('online', () => st.sync()); addEventListener('hashchange', () => { readInvite(); if (invite) { V = { p: 'ayar' }; render(); } });

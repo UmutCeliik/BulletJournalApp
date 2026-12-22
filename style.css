@@ -20,10 +20,10 @@ body{font:19px/var(--g) Hand,"Segoe Print",cursive;color:var(--ink);overflow:hid
   background:var(--mat) repeating-linear-gradient(0deg,var(--mat-line) 0 1px,transparent 1px 52px);
   background-image:repeating-linear-gradient(0deg,var(--mat-line) 0 1px,transparent 1px 52px),repeating-linear-gradient(90deg,var(--mat-line) 0 1px,transparent 1px 52px);
   display:grid;place-items:center}
-button,input{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;border-radius:0}
+button,input,textarea{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;border-radius:0}
 button{cursor:pointer;text-align:left}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px;border-radius:3px}
-input:focus-visible{outline:0}
+input:focus-visible,textarea:focus-visible{outline:0}
 
 #book{position:relative;width:min(calc(100vw - 150px),1300px);height:min(calc(100vh - 56px),944px);margin-right:60px;perspective:2600px}
 .cover{position:absolute;inset:-12px -14px;background:var(--cover);border-radius:12px;box-shadow:0 2px 0 var(--cover-dark),0 18px 34px rgba(10,30,28,.45)}
@@ -82,8 +82,8 @@ button.b:hover{background:var(--yellow)}
 .more svg{width:18px;height:18px}
 .e:hover .more,.more:focus-visible,.e:focus-within .more{opacity:1}
 .more:hover{background:var(--yellow)}
-.e input{flex:1;min-width:0;height:var(--g);padding-left:4px}
-input::placeholder{color:var(--pencil);opacity:1}
+.e textarea{display:block;flex:1;min-width:0;min-height:var(--g);padding:0 0 0 4px;resize:none;overflow:hidden;overflow-wrap:anywhere}
+input::placeholder,textarea::placeholder{color:var(--pencil);opacity:1}
 .new{margin-top:0}
 .new .star{visibility:hidden}.new .star.on{visibility:visible}
 .empty{color:var(--pencil)}
@@ -143,6 +143,16 @@ b{font-weight:400;background:linear-gradient(var(--yellow),var(--yellow)) 0 80%/
 .idx.plain:hover{background:none}
 #print{display:none}
 
+/* yorumlar */
+.more.com{display:flex;align-items:center;justify-content:center;gap:2px;font-size:16px;flex-basis:auto;min-width:26px;padding:0 3px;border-radius:9px}
+.more.com.has{opacity:1;color:var(--pencil)}
+.thread{margin:0 26px 0 44px;padding-left:10px;border-left:2px solid var(--dot);font-size:17px}
+.cm{display:flex;flex-wrap:wrap;column-gap:9px;min-height:var(--g)}
+.cm small{font-size:15px;color:var(--pencil);flex:none}
+.cm .ct{flex:1;min-width:60%;overflow-wrap:anywhere}.cm .ct[data-a]{cursor:text}
+.cm textarea{display:block;flex:1;min-width:60%;height:var(--g);resize:none;overflow:hidden;overflow-wrap:anywhere}
+.cdel{opacity:0;color:var(--pencil);font-size:15px;text-decoration:underline}.cm:hover .cdel,.cdel:focus-visible{opacity:1}
+.older{color:var(--pencil);font-size:16px;text-decoration:underline}
 /* günün izi */
 .week{display:flex;gap:4px;align-items:stretch;height:52px;margin-bottom:var(--g)}
 .week .d{flex:1;max-width:58px;display:grid;justify-items:center;align-content:center;line-height:20px;border-radius:9px 7px 10px 6px;border:1.6px solid transparent;position:relative}
@@ -194,6 +204,7 @@ a{color:inherit}
   .page,.page.left,.page.right{position:static;width:auto;padding:13px 16px 0 22px;background:none;overflow:visible;border-radius:0}
   #book[data-p=gun] #R{order:-1;padding-bottom:0}#book[data-p=gun] #R .after{display:none}#book[data-p=gun] .week{margin-bottom:0}
   .when{display:inline}.page .more{opacity:1}
+  .thread{margin:0 0 6px 46px}.cm .ct,.cm textarea{min-width:100%}.cdel{opacity:1;order:-1;margin-left:auto}.cm small{order:-2}
   .b,.more{flex-basis:34px}.e{min-height:34px;padding:4px 0}
   .btn.s{height:40px;line-height:37px}
   .page{min-width:0;max-width:100vw}
@@ -221,6 +232,6 @@ a{color:inherit}
   #print h2{font-size:16pt;margin:0 0 4px;border-bottom:1.5px solid var(--ink);height:auto;line-height:1.35;break-after:avoid}
   #print h2 small{font:11pt Hand;color:var(--pencil);margin-left:6px}
   #print .e{break-inside:avoid;margin-left:-4px}
-  #print .more,#print .where,#print .tally,#print .tip{display:none}
+  #print .thread{margin-left:44px;border-color:var(--dot);break-inside:avoid}#print .more,#print .where,#print .tally,#print .tip{display:none}
   #print .hab{font-size:7pt;break-inside:avoid}#print .hab .n{font-size:11pt}
 }
