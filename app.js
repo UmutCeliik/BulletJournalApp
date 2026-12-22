@@ -19,6 +19,7 @@ const I = {
 };
 const svg = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const glyph = r => r.status === 'migrated' ? 'mig' : r.status === 'scheduled' ? 'sch' : r.type === 'event' ? 'ev' : r.type === 'note' ? 'note' : r.status === 'done' ? 'x' : 'dot';
+const NAME = { ozel: 'Özel', is: 'İş' }, FULL = { ozel: 'Özel defter', is: 'İş defteri' }, TO = { ozel: 'Özel deftere', is: 'İş defterine' }, other = () => B.space === 'is' ? 'ozel' : 'is', drafts = {};
 const recs = k => B.all(k), byId = id => B.get(id), inLog = l => B.log(l);
 const live = r => !r.log.startsWith('col:') || (byId(r.log.slice(4)) && !byId(r.log.slice(4)).deleted);
 function logTitle(l) { const [k, v] = l.split(':'); return k === 'day' ? dayName(v) : k === 'col' ? byId(v)?.text || 'Koleksiyon' : monName(v); }
@@ -140,7 +141,7 @@ const P = {
       head('Anahtar', '--peach') + `<div class="key">${key.map(([i, t]) => `<span class="b">${svg(i)}</span><span>${t}</span>`).join('')}<span class="star">*</span><span>Önemli</span></div>
       <h2>Yazarken anlar</h2><p>“yarın 14:00 diş hekimi” yarının etkinliği olur.<br>“cuma günü raporu gönder” cumaya yazılır.<br>“15 ocak vergi” 15 Ocak’a yazılır.<br>“- fikir” not, “* fatura” önemli görev olur.</p>
       <h2>Taşımak</h2><p>Bir işi tutup hafta şeridindeki güne, Ay ya da Gelecek ayracına bırak.</p>
-      <h2>Klavye</h2><p>N yeni satır, B bugün, / arama, sol ve sağ ok sayfa çevirir.</p>`];
+      <h2>Klavye</h2><p>N yeni satır, B bugün, D diğer defter, / arama, sol ve sağ ok sayfa çevirir.</p>`];
   },
   kol() {
     const c = byId(V.k), l = inLog('col:' + V.k), cut = phone.matches ? 1e9 : Math.max(10, Math.floor(($('#L').clientHeight - 180) / 26)), b = l.slice(cut), add = adder('col:' + V.k);
@@ -162,6 +163,7 @@ const P = {
     return [head('Ayarlar', '--sky') + '<h2>Google Drive</h2>' + g,
       head('') + `<h2>Claude Code</h2><p>${b ? 'Komutu PowerShell’de bir kez çalıştır. Sonra Claude Code’a “yarına diş hekimini ekle” ya da “bu hafta ne bitirdim” diyebilirsin. Komut defterinin anahtarını içerir.' : 'Önce Drive’a bağlan, komut burada çıkacak.'}</p>${b ? `<div class="acts">${btn('copycmd', 'Komutu kopyala')}</div>` : ''}<div id="cmd" hidden>${esc(cmd)}</div>
       <h2>Gün sonu taşıma</h2><p>${B.autoCarry ? 'Açık. Bitmeyen işler ertesi gün bugüne, bitmeyen aylık işler yeni aya geçer.' : 'Kapalı. Bitmeyen işler yazıldıkları sayfada kalır.'}</p><div class="acts">${btn('auto', B.autoCarry ? 'Otomatik taşımayı kapat' : 'Otomatik taşımayı aç')}</div>
+      <h2>Defterler</h2><p>Açık olan: ${FULL[B.space]}. D tuşu ya da defter düğmeleri diğerine geçirir. Tek bir kaydı aktarmak için menüsünü kullan.</p><div class="acts">${btn('allover', `Bu defterdeki her şeyi ${TO[other()]} aktar`)}</div>
       <h2>Kâğıt</h2><div class="acts">${btn('paper', document.documentElement.dataset.kagit === 'siyah' ? 'Beyaz sayfaya geç' : 'Siyah sayfaya geç')}</div>
       <h2>Dosya</h2><p>Masaüstü sürümündeki defterini de buradan yükleyebilirsin: %AppData%\\BulletJournal klasöründeki journal.json.</p><div class="acts">${btn('export', 'Defteri indir')}<button class="btn" data-a="import">Dosyadan yükle</button></div><input type="file" id="file" accept=".json" hidden>`];
   },
@@ -221,7 +223,22 @@ function render() {
   $('#tabs').innerHTML = TABS.map(([p, t, c]) => `<button data-a="tab" data-p="${p}" ${p === 'ay' ? `data-drop="month:${today().slice(0, 7)}"` : p === 'gelecek' ? `data-drop="future:${addM(today(), 1)}"` : p === 'gun' ? `data-drop="day:${today()}"` : ''} style="--c:var(${c})" ${p === (PARENT[V.p] || V.p) ? 'aria-current="page"' : ''}>${t}</button>`).join('');
   if (keep) { const n = field(keep.k); if (n) { if (keep.k === 'edit') { n.value = keep.v; grow(n); drawTrace(); } n.focus({ preventScroll: true }); n.setSelectionRange(keep.a, keep.b); } }
   else if (af) [...document.querySelectorAll(`#book [data-a="${af[0]}"]`)].find(n => n.closest('[data-id]')?.dataset.id === af[1] && n.dataset.d === af[2])?.focus({ preventScroll: true });
-  drawSync();
+  drawBooks(); drawSync();
+}
+/* iki defter: her biri kendi kapağı ve kayıtlarıyla */
+function drawBooks() {
+  document.documentElement.dataset.defter = B.space; document.title = FULL[B.space];
+  $('#books').innerHTML = ['ozel', 'is'].map(k => { const n = B.raw('entry').filter(r => r.log === 'day:' + today() && r.status === 'open' && r.type === 'task' && (r.book === 'is') === (k === 'is')).length;
+    return `<button data-a="space" data-space="${k}" aria-pressed="${k === B.space}" aria-label="${FULL[k]}${n ? `, bugün ${n} açık iş` : ''}">${NAME[k]}${n ? `<small>${n}</small>` : ''}</button>`; }).join('');
+}
+function setSpace(k) { B.space = k; localStorage.setItem('defter', k); draft = drafts[k] ||= {}; edit = thread = null; q = ''; if (V.p === 'kol') V = { p: 'dizin' }; }
+async function switchTo(k) {
+  if (k === B.space) return;
+  closeMenu(); document.activeElement?.blur(); document.querySelectorAll('.leaf,.under').forEach(x => x.remove());
+  const b = $('#book'), move = !phone.matches && !matchMedia('(prefers-reduced-motion:reduce)').matches, dir = k === 'is' ? -1 : 1;
+  if (move) await b.animate([{}, { transform: `translateX(${dir * 105}vw) rotate(${dir * 5}deg)` }], { duration: 230, easing: 'ease-in' }).finished;
+  setSpace(k); render(); $('#L').scrollTop = $('#R').scrollTop = 0;
+  if (move) b.animate([{ transform: `translateX(${-dir * 105}vw) rotate(${-dir * 5}deg)` }, {}], { duration: 300, easing: 'cubic-bezier(.2,.8,.3,1)' });
 }
 function drawSync() {
   $('#sync').innerHTML = !st.bridge ? `Yalnızca bu tarayıcıda. <button data-a="tab" data-p="ayar">Drive’a bağla</button>` : st.error ? `<button data-a="tab" data-p="ayar">Drive bekliyor</button>` : st.busy && !st.last ? 'Eşitleniyor' : st.pending.size ? 'Drive’a yazılıyor' : st.last ? `Drive’da kayıtlı, ${hm(st.last)}` : '';
@@ -267,7 +284,7 @@ function entryMenu(b, r) {
   if (r.status === 'open') h = (r.type === 'note' ? '' : mi('com', 'Yorum ekle')) + mi('pri', r.priority ? 'Önemli işaretini kaldır' : 'Önemli yap') + '<hr>' + to('day:' + t, 'Bugüne taşı') + to('day:' + addD(t, 1), 'Yarına taşı') + mi('pick', 'Başka güne taşı…') + to('month:' + t.slice(0, 7), 'Bu ayın işlerine taşı') + mi('fut', 'Gelecek bir aya planla…') + (recs('collection').length ? mi('cols', 'Koleksiyona taşı…') : '') +
     '<hr>' + Object.entries(TY).filter(([k]) => k !== r.type).map(([k, x]) => mi('type', x[1][0].toLocaleUpperCase('tr') + x[1].slice(1) + ' yap', `data-t="${k}"`)).join('') + '<hr>' + mi('cancel', 'Bırak');
   else if (r.status === 'cancelled' || r.status === 'done') h = mi('reopen', 'Yeniden aç');
-  openMenu(b, h + mi('hist', 'Geçmişi göster') + mi('del', 'Sil'), r.id);
+  openMenu(b, h + mi('hist', 'Geçmişi göster') + mi('book', `${TO[other()]} aktar`) + mi('del', 'Sil'), r.id);
 }
 function histHtml(id) {
   const c = B.chain(id), f = c[0], l = c[c.length - 1], w = (ms, t) => `<div>${t}<small>${ms ? dt(ms) : 'zamanı bilinmiyor'}</small></div>`; let o = [[createdOf(f), w(createdOf(f), `${esc(logTitle(f.log))} sayfasına yazıldı`)]];
@@ -291,8 +308,8 @@ function printMonth(m) {
   const ms = new Set(recs('mark').filter(r => r.on).map(r => r.id)), hs = recs('habit');
   const hab = v.habits.length ? `<div class="hab" style="grid-template-columns:28mm repeat(${days.length},1fr)"><span></span>${days.map((_, i) => `<span class="h">${i + 1}</span>`).join('')}${hs.map((h, j) => `<span class="n">${esc(h.text)}</span>${days.map(d => `<span class="c${ms.has(h.id + '|' + d) ? ' on' : ''}" style="--h:var(${HC[j % 6]})"></span>`).join('')}`).join('')}</div>` : '';
   const sum = [`${v.done.length} iş bitti`, v.dropped.length && `${v.dropped.length} iş bırakıldı`, v.open.length && `${v.open.length} iş açık`].filter(Boolean).join(', ');
-  $('#print').innerHTML = `<h1 style="--hl:var(--pink)">${monName(m)}</h1><p class="psum">${sum}.</p><div class="showwhen">` + sec('Ayın işleri', E(inLog('month:' + m))) + sec('Alışkanlıklar', hab) + days.map(d => sec(`${dayName(d)} <small>${DAY[D(d).getDay()]}</small>`, E(inLog('day:' + d)))).join('') + '</div>';
-  const old = document.title; document.title = 'Bullet Journal ' + monName(m);
+  $('#print').innerHTML = `<h1 style="--hl:var(--pink)">${monName(m)}</h1><p class="psum">${FULL[B.space]}. ${sum}.</p><div class="showwhen">` + sec('Ayın işleri', E(inLog('month:' + m))) + sec('Alışkanlıklar', hab) + days.map(d => sec(`${dayName(d)} <small>${DAY[D(d).getDay()]}</small>`, E(inLog('day:' + d)))).join('') + '</div>';
+  const old = document.title; document.title = `${FULL[B.space]} ${monName(m)}`;
   addEventListener('afterprint', () => { document.title = old; $('#print').innerHTML = ''; }, { once: true });
   document.fonts.ready.then(() => print());
 }
@@ -306,8 +323,10 @@ $('#menu').addEventListener('click', async ev => {
   if (a === 'hist') return openMenu(menuFrom, histHtml(id), id, true);
   if (a === 'ren') { openMenu(menuFrom, `<input aria-label="Yeni ad" value="${esc(r.text)}">` + mi('renok', 'Adı kaydet'), id); m.querySelector('input').select(); return; }
   closeMenu();
+  if (a === 'allok') { const to = other(); if (await op({ op: 'book', to })) { toast(`Hepsi ${TO[to]} aktarıldı.`); switchTo(to); } }
   if (a === 'pickok' && v) move(id, 'day:' + v);
   if (a === 'move') move(id, b.dataset.log);
+  if (a === 'book') { const to = other(), from = B.space; if (await op({ op: 'book', id, to })) toast(`${TO[to]} aktarıldı.`, () => op({ op: 'book', id, to: from })); }
   if (a === 'com') openThread(r);
   if (a === 'pri') op({ op: 'set', id, priority: !r.priority });
   if (a === 'type') op({ op: 'set', id, type: b.dataset.t });
@@ -326,12 +345,14 @@ document.addEventListener('pointerdown', e => { if (!$('#menu').hidden && !e.tar
 const book = $('#book');
 function openThread(r) { thread = B.first(r).id; render(); field('com ' + thread)?.focus(); }
 const ACT = {
+  space: b => switchTo(b.dataset.space),
+  allover: b => openMenu(b, `<div class="hist" style="padding:0 10px">Bu defterdeki bütün kayıtlar, koleksiyonlar ve alışkanlıklar ${TO[other()]} geçecek. Orada olanlarla karışır, topluca geri alınamaz.</div>` + mi('allok', 'Hepsini aktar') + mi('close', 'Vazgeç'), '', true),
   thread: (b, id, r) => { if (thread === B.first(r).id) { thread = null; render(); } else openThread(r); },
   cedit: (b, id) => { edit = id; render(); const i = field('edit'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, cdel: (b, id) => remove(id, 'Yorum'),
   tab: b => openTab(b.dataset.p), prev: () => step(-1), next: () => step(1), goto: b => openLog(b.dataset.log),
   toggle: (b, id, r) => { fresh = r.status === 'done' ? null : id; op({ op: 'set', id, status: r.status === 'done' ? 'open' : 'done' }); },
   edit: (b, id, r) => { if (r.status === 'migrated' || r.status === 'scheduled') return; edit = id; render(); const i = field('edit'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); },
-  menu: (b, id, r) => entryMenu(b, r), hmenu: (b, id) => openMenu(b, mi('ren', 'Adını değiştir') + mi('del', 'Sil'), id), cmenu: (b, id) => ACT.hmenu(b, id),
+  menu: (b, id, r) => entryMenu(b, r), hmenu: (b, id) => openMenu(b, mi('ren', 'Adını değiştir') + mi('book', `${TO[other()]} aktar`) + mi('del', 'Sil'), id), cmenu: (b, id) => ACT.hmenu(b, id),
   mark: (b, id) => op({ op: 'mark', id, date: b.dataset.d, on: b.getAttribute('aria-pressed') !== 'true' }),
   ntype: b => { const l = b.closest('[data-log]').dataset.log, t = Object.keys(TY); ntype[l] = t[(t.indexOf(ntype[l] || 'task') + 1) % 3]; render(); field('add ' + l).focus(); },
   literal: b => add(b.closest('[data-tip]').dataset.tip, true),
@@ -394,7 +415,7 @@ const newLine = () => { let n = document.querySelector('#L .new textarea,#R .new
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (!$('#menu').hidden) { closeMenu(); menuFrom?.isConnected && menuFrom.focus(); } else document.activeElement?.blur(); return; }
   if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.altKey || e.metaKey || !$('#menu').hidden || !B) return;
-  if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); else if (/^b$/i.test(e.key)) openTab('gun');
+  if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); else if (/^b$/i.test(e.key)) openTab('gun'); else if (/^d$/i.test(e.key)) switchTo(other());
   else if (e.key === '/') { e.preventDefault(); openTab('dizin'); field('search')?.focus(); } else if (/^n$/i.test(e.key)) { e.preventDefault(); newLine(); }
 });
 /* satır ve izi birlikte parlar, sayfalar birlikte kayar */
@@ -421,7 +442,8 @@ async function tick() {
 }
 (async () => {
   try { await st.open(); } catch { document.body.textContent = 'Defter açılamadı. Tarayıcı bu sitenin veri saklamasına izin vermiyor; gizli pencerede olmadığından emin ol.'; return; }
-  B = st.book; seen = B.today; V.k = B.today; readInvite(); if (invite) V = { p: 'ayar' }; render();
+  B = st.book; const want = new URLSearchParams(location.search).get('defter'); setSpace(NAME[want] ? want : NAME[localStorage.getItem('defter')] ? localStorage.getItem('defter') : 'ozel');
+  if (want) history.replaceState(null, '', location.pathname + location.hash); seen = B.today; V.k = B.today; readInvite(); if (invite) V = { p: 'ayar' }; render();
   st.addEventListener('change', () => { if (V.p === 'ayar' || !st.busy) render(); else drawSync(); });
   const fit = () => { growAll(); drawTrace(); }; document.fonts.ready.then(fit); addEventListener('resize', fit); phone.addEventListener('change', render);
   setInterval(tick, 20000); setInterval(() => document.visibilityState === 'visible' && st.sync(), 60000);

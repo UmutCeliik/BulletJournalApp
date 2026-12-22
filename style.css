@@ -143,6 +143,17 @@ b{font-weight:400;background:linear-gradient(var(--yellow),var(--yellow)) 0 80%/
 .idx.plain:hover{background:none}
 #print{display:none}
 
+/* iki defter */
+:root[data-defter=is]{--cover:#4f7cb8;--cover-dark:#345a8d}
+:root[data-defter=is] .ribbon{background:var(--yellow)}
+#books{position:absolute;left:calc(100% + 20px);bottom:92px;display:grid;gap:10px;z-index:1}
+#books button{position:relative;width:74px;height:84px;padding:0 6px 0 20px;border-radius:4px 9px 9px 4px;color:#fff;font-size:20px;line-height:22px;box-shadow:2px 3px 5px rgba(10,30,28,.35);transition:transform .15s}
+#books button::before{content:"";position:absolute;left:10px;top:0;bottom:0;width:2px;background:rgba(0,0,0,.22)}
+#books [data-space=ozel]{background:#e0aa2b;color:#22316b}#books [data-space=is]{background:#345a8d}
+#books button:hover{transform:translateX(-5px)}
+#books [aria-pressed=true]{outline:3px solid #fff;outline-offset:2px}
+#books small{display:block;font-size:15px;line-height:17px}#books small::after{content:" açık"}
+@media (max-height:760px) and (min-width:761px){#books{bottom:70px}#books button{height:44px}#books small{display:none}}
 /* yorumlar */
 .more.com{display:flex;align-items:center;justify-content:center;gap:2px;font-size:16px;flex-basis:auto;min-width:26px;padding:0 3px;border-radius:9px}
 .more.com.has{opacity:1;color:var(--pencil)}
@@ -182,7 +193,7 @@ b{font-weight:400;background:linear-gradient(var(--yellow),var(--yellow)) 0 80%/
 .e[draggable=true]:active{cursor:grabbing}
 .tip{display:flex;gap:12px;margin:3px 0 0 26px;width:fit-content;max-width:100%;padding:0 10px;background:var(--sky);border-radius:3px 9px 7px 8px;font-size:17px;flex-wrap:wrap}
 .tip button{text-decoration:underline}
-#sync{position:absolute;left:calc(100% + 20px);bottom:0;width:96px;color:#e9f1ee;font-size:16px;line-height:20px}
+#sync{position:absolute;left:calc(100% + 20px);bottom:0;width:80px;color:#e9f1ee;font-size:16px;line-height:20px}
 #sync button{text-decoration:underline}
 .hist{padding:0 10px}.hist b{display:block;background:none;font-size:20px;margin-bottom:6px}
 .hist div{padding-left:16px;border-left:2px solid var(--ink);margin-left:4px;position:relative;padding-bottom:8px;line-height:21px}
@@ -214,6 +225,9 @@ a{color:inherit}
   #tabs{position:fixed;z-index:10;top:auto;bottom:0;left:0;right:0;display:flex;gap:2px;padding:0 4px env(safe-area-inset-bottom);background:var(--mat)}
   #tabs button,#tabs button[aria-current]{flex:1;min-width:0;margin:0;padding:0;height:48px;text-align:center;font-size:15px;border-radius:0 0 8px 8px;margin-bottom:8px;box-shadow:none}
   #tabs button[aria-current]{height:56px;margin-bottom:0;font-size:16px}
+  #books{position:sticky;top:0;order:-2;z-index:5;grid-template-columns:1fr 1fr;gap:0;padding-top:env(safe-area-inset-top);background:var(--mat)}
+  #books button{width:auto;height:44px;padding:0 0 0 22px;border-radius:0;box-shadow:none;display:flex;align-items:center;gap:8px;opacity:.82}
+  #books button:hover{transform:none}#books [aria-pressed=true]{opacity:1;outline:0;box-shadow:inset 0 -6px 0 #fff}
   #sync{position:static;order:3;width:auto;color:var(--pencil);padding:26px 22px 0}
   #toast{bottom:84px;width:max-content;max-width:92vw}
   h1{font-size:34px}
@@ -224,7 +238,7 @@ a{color:inherit}
   @page{size:A4;margin:16mm 15mm}
   html,body{height:auto;overflow:visible;background:#fff;display:block;font-size:12.5pt}
   *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  #book,#toast,#menu,#sync{display:none!important}
+  #book,#toast,#menu,#sync,#books{display:none!important}
   #print{display:block;--g:22px;line-height:22px}
   #print h1{font-size:30pt;line-height:1.3}
   .psum{margin:8px 0 0;color:var(--pencil)}

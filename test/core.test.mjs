@@ -52,6 +52,18 @@ test('yorumlar işle birlikte taşınır, kapanınca durur', () => {
   b.apply({ op: 'set', id: m.id, status: 'done' }); assert.throws(() => b.apply({ op: 'comment', id: m.id, text: 'geç' }), /kapanmış/); eq(b.comments(m).length, 3);
   b.apply({ op: 'set', id: m.id, status: 'open' }); b.apply({ op: 'comment', id: m.id, text: 'dört' }); eq(b.comments(a).length, 4);
 });
+test('özel ve iş defteri ayrıdır', () => {
+  const b = mk('2026-12-22T10:00'); b.space = 'ozel'; const o = add(b, 'ev', 'day:2026-12-22'); b.space = 'is'; add(b, 'poc', 'day:2026-12-22'); const k = b.apply({ op: 'addCollection', text: 'Müşteri' }); const m = add(b, 'madde', 'col:' + k.id);
+  eq(page(b, 'day:2026-12-22'), 'poc=open'); b.at('2026-12-23T09:00'); eq(page(b, 'day:2026-12-23'), 'poc=open'); b.space = 'ozel'; eq(page(b, 'day:2026-12-23'), 'ev=open'); // görünmeyen defter de devreder
+  const c = b.log('day:2026-12-23')[0]; b.apply({ op: 'comment', id: c.id, text: 'y' }); b.apply({ op: 'book', id: c.id, to: 'is' }); eq(page(b, 'day:2026-12-22'), ''); b.space = 'is'; eq(b.log('day:2026-12-23').length, 2); eq(b.comments(c).length, 1); eq(o.book, 'is');
+  b.apply({ op: 'book', id: m.id, to: 'ozel' }); b.space = 'ozel'; eq(page(b, 'day:2026-12-23'), 'madde=open'); b.apply({ op: 'book', to: 'is' }); eq(b.all('entry').length, 0);
+});
+test('defter değişikliği eski kopyaya yenilmez', () => {
+  const g = fakeDrive(KEY), a = mk('2026-12-22T10:00'), b = mk('2026-12-22T10:00'), sync = x => x.merge(JSON.parse(g.post(JSON.stringify({ key: KEY, push: x.takeDirty() }))).records);
+  const r = add(a, 'x', 'day:2026-12-22'); for (const s of [a, b]) sync(s); a.at('2026-12-22T20:00'); a.apply({ op: 'book', id: r.id, to: 'is' });
+  b.at('2026-12-23T08:00'); a.at('2026-12-23T09:00'); for (const s of [b, a, b, a, b, a]) sync(s);
+  for (const s of [a, b]) { s.space = 'is'; eq(page(s, 'day:2026-12-23'), 'x=open'); s.space = 'ozel'; eq(page(s, 'day:2026-12-23'), ''); }
+});
 test('köprü: anahtar, eski defter, yedek', () => {
   const old = JSON.stringify([{ id: 'e1', kind: 'entry', updated: 1797930000000, order: 1797920000000, text: 'exe kaydı', type: 'task', status: 'done', log: 'day:2026-12-22' }]);
   const g = fakeDrive(KEY, { 'cihaz-abc.json': old, 'cihaz-yarim.json': '[{' }), post = o => JSON.parse(g.post(JSON.stringify(o)));

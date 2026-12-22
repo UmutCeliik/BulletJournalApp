@@ -25,6 +25,7 @@ export function span(ms) {
 }
 
 /* Yorum: kind comment, entry = işin ilk kaydının kimliği; iş taşınsa da yorumlar onunla kalır.
+   Defter: book 'is' ise iş defteri, yoksa özel defter. Yorum ve işaretler bağlı oldukları kaydın defterindedir.
    Kayıt alanları: id, kind (entry|comment|collection|habit|mark|setting), updated, deleted, order, text,
    type (task|event|note), status (open|done|migrated|scheduled|cancelled), priority,
    log (day:|month:|future:|col:), from, to, root, carry, auto, on, created (giriş anı), closed (bitiş/taşınma anı) */
@@ -34,14 +35,16 @@ const canon = r => JSON.stringify(Object.keys(r).sort().map(k => [k, r[k]]));
 const rid = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 export class Book {
-  constructor(records = [], now = Date.now) { this.now = now; this.db = new Map(records.map(r => [r.id, r])); this.dirty = new Set(); }
+  constructor(records = [], now = Date.now) { this.now = now; this.db = new Map(records.map(r => [r.id, r])); this.dirty = new Set(); this.space = null; /* ozel | is | null: ikisi birden */ }
   get today() { return iso(new Date(this.now())); }
   get(id) { return this.db.get(id); }
-  all(kind) {
+  all(kind) { return this.raw(kind).filter(r => !this.space || (r.book === 'is') === (this.space === 'is')); }
+  raw(kind) {
     return [...this.db.values()].filter(r => r.kind === kind && !r.deleted)
       .sort((a, b) => (a.order || 0) - (b.order || 0) || (a.id < b.id ? -1 : 1));
   }
   log(l) { return this.all('entry').filter(r => r.log === l); }
+  mine(r) { if (this.space === 'is') r.book = 'is'; return r; }
   put(r) { this.db.set(r.id, r); this.dirty.add(r.id); return r; }
   touch(r, sys) { r.updated = sys ? r.updated + 1 : Math.max(this.now(), r.updated + 1); this.dirty.add(r.id); }
   takeDirty() { const d = [...this.dirty].map(id => this.db.get(id)); this.dirty.clear(); return d; }
@@ -67,7 +70,7 @@ export class Book {
     if (id === r.id) return;
     const at = D(key).setHours(0, 0, 0, 0), c = this.db.get(id);
     if (!c) this.put({ id, kind: 'entry', updated: at, order: r.order, created: createdOf(r), text: r.text, type: r.type, status: 'open',
-      priority: !!r.priority, log, from: r.id, root: r.root || r.id, carry: (r.carry || 0) + 1, auto: true });
+      priority: !!r.priority, log, from: r.id, root: r.root || r.id, carry: (r.carry || 0) + 1, auto: true, ...(r.book ? { book: r.book } : {}) });
     else if (c.deleted || c.status === 'done' || c.status === 'cancelled') {
       Object.assign(c, { deleted: false, status: 'open', closed: 0, text: r.text, auto: false }); this.touch(c);
     }
@@ -76,7 +79,7 @@ export class Book {
   rollover() {
     if (!this.autoCarry) return;
     const today = this.today, month = today.slice(0, 7);
-    for (const r of this.all('entry')) {
+    for (const r of this.raw('entry')) {
       if (r.status !== 'open') continue;
       const [k, key] = r.log.split(':');
       if (k === 'day' && key < today && r.type === 'task') this.carry(r, 'day:' + today);
@@ -89,6 +92,8 @@ export class Book {
     const shut = new Set();
     for (const r of this.db.values()) if (r.kind === 'entry' && !r.deleted && !r.auto && (r.status === 'done' || r.status === 'cancelled')) shut.add(r.root || r.id);
     for (const r of this.db.values()) if (r.kind === 'entry' && r.auto && !r.deleted && r.status === 'open' && shut.has(r.root || r.id)) { r.deleted = true; this.touch(r, true); }
+    // iş taşınırken başka cihazda defteri değiştiyse kopya kaynağını izler
+    for (const r of this.raw('entry')) { const f = r.auto && this.db.get(r.from); if (f && (f.book || '') !== (r.book || '')) { r.book = f.book || ''; this.touch(r, true); } }
   }
 
   checkLog(l) {
@@ -112,7 +117,7 @@ export class Book {
     if (!text) throw new Error('Metin boş olamaz');
     if (!['task', 'event', 'note'].includes(o.type || 'task')) throw new Error('Geçersiz tür');
     this.checkLog(o.log);
-    return this.put({ id: rid(), kind: 'entry', updated: now, order: this.next('entry'), created: now, text, type: o.type || 'task', status: 'open', priority: !!o.priority, log: o.log });
+    return this.put(this.mine({ id: rid(), kind: 'entry', updated: now, order: this.next('entry'), created: now, text, type: o.type || 'task', status: 'open', priority: !!o.priority, log: o.log }));
   }
   op_set(o, text, now) {
     const r = this.need(o.id, 'entry');
@@ -133,7 +138,7 @@ export class Book {
     if (r.deleted || r.status !== 'open') throw new Error('Yalnızca açık kayıtlar taşınabilir');
     if (r.log === o.log) return r;
     const [k, v] = o.log.split(':');
-    const c = this.put({ id: rid(), kind: 'entry', updated: now, order: this.next('entry'), created: createdOf(r), text: r.text, type: r.type, status: 'open', priority: !!r.priority, log: o.log, from: r.id, carry: (r.carry || 0) + 1 });
+    const c = this.put({ id: rid(), kind: 'entry', updated: now, order: this.next('entry'), created: createdOf(r), text: r.text, type: r.type, status: 'open', priority: !!r.priority, log: o.log, from: r.id, carry: (r.carry || 0) + 1, ...(r.book ? { book: r.book } : {}) });
     Object.assign(r, { status: k === 'future' || (k === 'month' && v > this.today.slice(0, 7)) ? 'scheduled' : 'migrated', to: c.id, closed: now, auto: false });
     this.touch(r); return c;
   }
@@ -141,13 +146,25 @@ export class Book {
   op_restore(o) { const r = this.need(o.id); r.deleted = false; r.auto = false; this.touch(r); return r; }
   op_addCollection(o, text, now) { return this.named('collection', text, now); }
   op_addHabit(o, text, now) { return this.named('habit', text, now); }
-  named(kind, text, now) { if (!text) throw new Error('Ad boş olamaz'); return this.put({ id: rid(), kind, updated: now, order: this.next(kind), created: now, text }); }
+  named(kind, text, now) { if (!text) throw new Error('Ad boş olamaz'); return this.put(this.mine({ id: rid(), kind, updated: now, order: this.next(kind), created: now, text })); }
   op_rename(o, text) { const r = this.need(o.id); if (!text) throw new Error('Ad boş olamaz'); r.text = text; this.touch(r); return r; }
   op_comment(o, text, now) {
     const c = this.chain(this.need(o.id, 'entry').id), last = c[c.length - 1];
     if (!text) throw new Error('Yorum boş olamaz');
     if (last.status !== 'open') throw new Error('Bu iş kapanmış, yorum eklemek için yeniden aç');
     return this.put({ id: rid(), kind: 'comment', updated: now, order: this.next('comment'), created: now, text, entry: c[0].id });
+  }
+  /* kaydı tüm geçmişiyle, koleksiyonu içindekilerle, id yoksa defterdeki her şeyi diğer deftere aktarır */
+  op_book(o) {
+    const to = o.to === 'is' ? 'is' : '', set = r => { if ((r.book || '') !== to) { r.book = to; this.touch(r); } };
+    if (!o.id) { for (const r of this.db.values()) if (/^(entry|collection|habit)$/.test(r.kind) && !!r.book !== !!to) set(r); return { all: true }; }
+    const r = this.need(o.id); set(r);
+    if (r.kind === 'collection') for (const e of this.raw('entry')) if (e.log === 'col:' + r.id) set(e);
+    if (r.kind === 'entry') {
+      const c = this.chain(r.id); c.forEach(x => { if (!x.log.startsWith('col:')) set(x); });
+      if (r.log.startsWith('col:')) { r.log = 'day:' + this.today; r.auto = false; this.touch(r); } // koleksiyonu öteki defterde kaldı
+    }
+    return r;
   }
   op_mark(o) {
     this.need(o.id, 'habit'); this.checkLog('day:' + o.date);
@@ -156,7 +173,7 @@ export class Book {
   }
   op_autoCarry(o) { const id = 'set:autoCarry', r = this.db.get(id) || { id, kind: 'setting', updated: 0 }; r.on = !!o.on; this.put(r); this.touch(r); return r; }
 
-  comments(r) { const root = this.first(r).id; return this.all('comment').filter(c => c.entry === root); }
+  comments(r) { const root = this.first(r).id; return this.raw('comment').filter(c => c.entry === root); }
   first(r) { const seen = new Set(); while (r.from && this.db.get(r.from) && !seen.has(r.id)) { seen.add(r.id); r = this.db.get(r.from); } return r; }
   /* bir işin ilk girişinden bugüne tüm durakları */
   chain(id) {
@@ -174,7 +191,7 @@ export class Book {
       if (r.log.startsWith('day:') && r.log.slice(4) > this.today && r.log.slice(4, 11) > m) continue;
       open.set(r.id, r);
     }
-    const done = mine.filter(r => r.status === 'done'), marks = this.all('mark').filter(k => k.on && k.id.split('|')[1].startsWith(m)).map(k => k.id.split('|')[0]);
+    const done = mine.filter(r => r.status === 'done'), marks = this.raw('mark').filter(k => k.on && k.id.split('|')[1].startsWith(m)).map(k => k.id.split('|')[0]);
     const took = done.map(r => closedOf(r) - createdOf(r)).filter((t, i) => t >= 0 && createdOf(done[i])).sort((a, b) => a - b);
     return { target: (next > now ? 'future:' : 'month:') + next, open: [...open.values()].sort((a, b) => (b.carry || 0) - (a.carry || 0)), done,
       dropped: mine.filter(r => r.status === 'cancelled'), median: took.length ? took[took.length >> 1] : null,
