@@ -52,6 +52,13 @@ test('yorumlar işle birlikte taşınır, kapanınca durur', () => {
   b.apply({ op: 'set', id: m.id, status: 'done' }); assert.throws(() => b.apply({ op: 'comment', id: m.id, text: 'geç' }), /kapanmış/); eq(b.comments(m).length, 3);
   b.apply({ op: 'set', id: m.id, status: 'open' }); b.apply({ op: 'comment', id: m.id, text: 'dört' }); eq(b.comments(a).length, 4);
 });
+test('alt işler', () => {
+  const b = mk('2026-12-22T10:00'), a = add(b, 'PoC', 'day:2026-12-22'), x = b.apply({ op: 'comment', id: a.id, text: 'erişim', type: 'task' }), n = b.apply({ op: 'comment', id: a.id, text: 'not' });
+  assert.throws(() => b.apply({ op: 'sub', id: n.id, status: 'done' })); b.at('2026-12-23T09:00'); b.apply({ op: 'sub', id: x.id, status: 'done' }); eq(x.closed, b.now());
+  const c = b.log('day:2026-12-23')[0]; eq(c.text, 'PoC'); assert.deepEqual(b.subs(c), { all: 1, done: 1 }); eq(page(b, 'day:2026-12-23'), 'PoC=open'); // alt iş kendi başına taşınmaz
+  b.apply({ op: 'sub', id: n.id, type: 'task' }); eq(b.subs(c).all, 2); b.apply({ op: 'sub', id: x.id, status: 'open' }); eq(x.closed, 0); b.apply({ op: 'sub', id: x.id, type: '' }); eq(b.subs(c).all, 1);
+  b.apply({ op: 'set', id: c.id, status: 'done' }); assert.throws(() => b.apply({ op: 'sub', id: n.id, status: 'done' }), /Ana iş/);
+});
 test('özel ve iş defteri ayrıdır', () => {
   const b = mk('2026-12-22T10:00'); b.space = 'ozel'; const o = add(b, 'ev', 'day:2026-12-22'); b.space = 'is'; add(b, 'poc', 'day:2026-12-22'); const k = b.apply({ op: 'addCollection', text: 'Müşteri' }); const m = add(b, 'madde', 'col:' + k.id);
   eq(page(b, 'day:2026-12-22'), 'poc=open'); b.at('2026-12-23T09:00'); eq(page(b, 'day:2026-12-23'), 'poc=open'); b.space = 'ozel'; eq(page(b, 'day:2026-12-23'), 'ev=open'); // görünmeyen defter de devreder

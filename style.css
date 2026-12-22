@@ -107,10 +107,13 @@ input::placeholder,textarea::placeholder{color:var(--pencil);opacity:1}
 .more.com{display:flex;align-items:center;justify-content:center;gap:3px;font-size:13px;flex-basis:auto;min-width:26px;padding:0 5px}
 .more.com.has{opacity:1;color:var(--pencil)}
 .thread{margin:0 26px 0 43px;padding-left:12px;box-shadow:inset 2px 0 0 var(--moved);font-size:calc(var(--fs) - 1px)}
-.cm{display:flex;flex-wrap:wrap;column-gap:10px;min-height:var(--g)}
+.cm{display:flex;flex-wrap:wrap;column-gap:8px;min-height:var(--g);margin-left:-6px}
+.cm small{order:3;font-variant-numeric:tabular-nums}.cdel{order:2}
+.cm .b{flex-basis:22px}.cm .b svg{width:16px;height:16px}span.b{color:inherit}
+.cdone .ct{color:var(--pencil);text-decoration:line-through}
 .cm small{font-size:var(--sm);color:var(--pencil);flex:none}
-.cm .ct{flex:1;min-width:60%;overflow-wrap:anywhere}.cm .ct[data-a]{cursor:text}
-.cdel{opacity:0;color:var(--pencil);font-size:var(--sm);text-decoration:underline}.cm:hover .cdel,.cdel:focus-visible{opacity:1}
+.cm .ct{flex:1;min-width:50%;overflow-wrap:anywhere}.cm .ct[data-a]{cursor:text}
+.cdel{opacity:0;color:var(--pencil);font-size:var(--sm);text-decoration:underline}.cm:hover .cdel,.cdel:focus-visible,.cdel.on{opacity:1}
 .older{color:var(--pencil);font-size:var(--sm);text-decoration:underline}
 
 /* hafta şeridi ve günün izi */
@@ -220,8 +223,8 @@ ol .btn{margin:7px 0}
   #book[data-p=gun] #R{order:-1;padding:13px 10px 0}#book[data-p=gun] #R .after{display:none}#book[data-p=gun] .week{margin-bottom:0}
   h1{font-size:34px}
   .when{display:inline}.page .more{opacity:1}
-  .thread{margin:0 0 6px 46px}.cm .ct,.cm textarea{min-width:100%}.cdel{opacity:1;order:-1;margin-left:auto}.cm small{order:-2}
-  .b,.more{flex-basis:34px}.e{min-height:34px;padding:4px 0;margin-right:0}
+  .thread{margin:0 0 6px 46px}.cm .ct,.cm textarea{min-width:calc(100% - 48px)}.cdel{opacity:1}.cm small{margin-left:40px;order:1}.cm .cdel.on{margin-left:40px}
+  .b,.more,.cm .b{flex-basis:32px}.e{min-height:34px;padding:4px 0;margin-right:0}
   .btn.s{height:40px;line-height:40px}
   .hab{overflow-x:auto;padding-bottom:4px}.hab .n{position:sticky;left:0;z-index:2;background:var(--paper)}
   #book[data-p=aliskanlik] .hab{grid-auto-rows:30px}

@@ -7,7 +7,7 @@ const DS = ['Pz','Pt','Sa','Ça','Pe','Cu','Ct'], HC = ['--mint','--pink','--sky
 const hm = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const dt = ms => { const d = iso(new Date(ms)); return (d === today() ? 'bugün' : dayName(d) + (d.slice(0, 4) === today().slice(0, 4) ? '' : ' ' + d.slice(0, 4))) + ' ' + hm(ms); };
 const phone = matchMedia('(max-width:760px)');
-let B, V = { p: 'gun', k: null }, edit = null, draft = {}, ntype = {}, q = '', busy = false, thread = null, fresh = null, seen = '', invite = null;
+let B, V = { p: 'gun', k: null }, edit = null, draft = {}, ntype = {}, q = '', busy = false, thread = null, ctask = false, fresh = null, seen = '', invite = null;
 const today = () => B.today;
 
 const I = {
@@ -15,7 +15,8 @@ const I = {
   mig: '<path d="M8 5.2 17.4 12 7.6 18.8"/>', sch: '<path d="M16.4 5.2 7 12l9.6 6.8"/>',
   ev: '<path d="M12.6 6C8.8 5.7 6 8.4 6 12s2.7 6.200 6.200 6.100S18.200 15.300 18 11.800 15.400 6.100 11.500 6.100"/>', note: '<path d="M5.500 12.300 18.500 11.700"/>',
   more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g>',
-  prev: '<path d="M15 5 8 12l7 7"/>', next: '<path d="m9 5 7 7-7 7"/>', com: '<path d="M5 5.500h14.200v10H11l-4.300 3.800v-3.800H5z"/>',
+  prev: '<path d="M15 5 8 12l7 7"/>', next: '<path d="m9 5 7 7-7 7"/>', com: '<path d="M5 5.500h14.200v10H11l-4.300 3.800v-3.800H5z"/>',  sub: '<path d="M4 7.500 6 9.500 9.500 5.500M4 16.500 6 18.500 9.500 14.500M13 7.500h7M13 16.500h7"/>',
+
 };
 const svg = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const glyph = r => r.status === 'migrated' ? 'mig' : r.status === 'scheduled' ? 'sch' : r.type === 'event' ? 'ev' : r.type === 'note' ? 'note' : r.status === 'done' ? 'x' : 'dot';
@@ -53,15 +54,23 @@ function entry(r, o = {}) {
 }
 /* ---- yorumlar: iş kapanana kadar altına yazılır, taşınınca onunla gider ---- */
 function comBtn(r) {
-  const n = B.comments(r).length; if (!n && (r.status !== 'open' || r.type === 'note')) return '';
-  return `<button class="more com${n ? ' has' : ''}" data-a="thread" aria-expanded="${thread === B.first(r).id}" aria-label="${n ? `${n} yorum` : 'Yorum ekle'}" title="${n ? `${n} yorum` : 'Yorum ekle'}">${svg('com')}${n ? `<span>${n}</span>` : ''}</button>`;
+  const n = B.comments(r).length, s = B.subs(r); if (!n && (r.status !== 'open' || r.type === 'note')) return '';
+  const lab = n ? [s.all && `${s.all} alt işten ${s.done} tanesi bitti`, n > s.all && `${n - s.all} yorum`].filter(Boolean).join(', ') : 'Yorum ya da alt iş ekle';
+  return `<button class="more com${n ? ' has' : ''}" data-a="thread" aria-expanded="${thread === B.first(r).id}" aria-label="${lab}" title="${lab}">${svg(s.all ? 'sub' : 'com')}${n ? `<span>${s.all ? `${s.done}/${s.all}` : n}</span>` : ''}</button>`;
+}
+function cmHtml(c, open, all) {
+  const task = c.type === 'task', dn = task && c.status === 'done', ic = svg(dn ? 'x' : task ? 'dot' : 'note');
+  const b = task && open && !all ? `<button class="b" data-a="ctoggle" aria-label="${dn ? 'Alt işi yeniden aç' : 'Alt işi bitir'}">${ic}</button>` : `<span class="b">${ic}</span>`;
+  return `<div class="cm${dn ? ' cdone' : ''}${fresh === c.id ? ' fresh' : ''}" data-id="${esc(c.id)}">${b}${edit === c.id
+    ? `<textarea rows="1" data-k="edit" enterkeyhint="done" aria-label="Metni düzenle">${esc(c.text)}</textarea>` : `<span class="ct" ${open ? 'data-a="cedit"' : ''}>${esc(c.text)}</span>`}<small title="Yazıldı: ${dt(c.created)}">${dn && c.closed ? dt(c.closed) + ' bitti' : dt(c.created)}</small>${open && !all && edit !== c.id
+    ? `<button class="cdel" data-a="cturn">${task ? 'Yoruma çevir' : 'Alt işe çevir'}</button><button class="cdel" data-a="cdel">Sil</button>` : ''}</div>`;
 }
 function threadHtml(r, all) {
   const cs = B.comments(r), root = B.first(r).id, on = thread === root, open = r.status === 'open'; if (!cs.length && !on) return '';
-  const show = on || all ? cs : cs.slice(-2), hid = cs.length - show.length, k = 'com ' + root;
-  return `<div class="thread" data-id="${esc(r.id)}">${hid ? `<button class="older" data-a="thread">Önceki ${hid} yorumu göster</button>` : ''}${show.map(c => `<div class="cm" data-id="${esc(c.id)}"><small>${dt(c.created)}</small>${edit === c.id
-    ? `<textarea rows="1" data-k="edit" enterkeyhint="done" aria-label="Yorumu düzenle">${esc(c.text)}</textarea>` : `<span class="ct" ${open ? 'data-a="cedit"' : ''}>${esc(c.text)}</span>${open && !all ? '<button class="cdel" data-a="cdel">Sil</button>' : ''}`}</div>`).join('')}${on && !all ? (open
-    ? `<div class="cm"><textarea rows="1" data-k="${esc(k)}" enterkeyhint="done" autocomplete="off" placeholder="Yorum yaz, Enter ile ekle" aria-label="Yorum ekle">${esc(draft[k] || '')}</textarea></div>` : '<div class="cm"><small>İş kapandı. Yorum eklemek için yeniden aç.</small></div>') : ''}</div>`;
+  // kapalıyken: açık alt işlerin hepsi ve son iki satır
+  const show = on || all ? cs : cs.filter((c, i) => i >= cs.length - 2 || (open && c.type === 'task' && c.status === 'open')), hid = cs.length - show.length, k = 'com ' + root;
+  return `<div class="thread" data-id="${esc(r.id)}">${hid ? `<button class="older" data-a="thread">${hid} satır daha göster</button>` : ''}${show.map(c => cmHtml(c, open, all)).join('')}${on && !all ? (open
+    ? `<div class="cm"><button class="b" data-a="ctype" title="${ctask ? 'Alt iş' : 'Yorum'} yazılıyor. Değiştirmek için tıkla" aria-label="Tür: ${ctask ? 'alt iş' : 'yorum'}">${svg(ctask ? 'dot' : 'note')}</button><textarea rows="1" data-k="${esc(k)}" enterkeyhint="done" autocomplete="off" placeholder="${ctask ? 'Alt iş yaz, Enter ile ekle' : 'Yorum yaz, Enter ile ekle'}" aria-label="${ctask ? 'Alt iş ekle' : 'Yorum ekle'}">${esc(draft[k] || '')}</textarea><button class="cdel on" data-a="ctype">${ctask ? 'Yorum yaz' : 'Alt iş yaz'}</button></div>` : '<div class="cm"><small>Ana iş kapandı. Değiştirmek için yeniden aç.</small></div>') : ''}</div>`;
 }
 const TY = { task: ['dot', 'görev'], event: ['ev', 'etkinlik'], note: ['note', 'not'] };
 function tipHtml(log) {
@@ -297,7 +306,7 @@ function openMenu(btn, html, id, wide) {
 const mi = (a, t, x = '') => `<button role="menuitem" data-m="${a}" ${x}>${esc(t)}</button>`;
 function entryMenu(b, r) {
   let h = ''; const t = today(), to = (l, x) => r.log === l ? '' : mi('move', x, `data-log="${l}"`);
-  if (r.status === 'open') h = (r.type === 'note' ? '' : mi('com', 'Yorum ekle')) + mi('pri', r.priority ? 'Önemli işaretini kaldır' : 'Önemli yap') + '<hr>' + to('day:' + t, 'Bugüne taşı') + to('day:' + addD(t, 1), 'Yarına taşı') + mi('pick', 'Başka güne taşı…') + to('month:' + t.slice(0, 7), 'Bu ayın işlerine taşı') + mi('fut', 'Gelecek bir aya planla…') + (recs('collection').length ? mi('cols', 'Koleksiyona taşı…') : '') +
+  if (r.status === 'open') h = (r.type === 'note' ? '' : mi('com', 'Yorum ekle') + mi('subadd', 'Alt iş ekle')) + mi('pri', r.priority ? 'Önemli işaretini kaldır' : 'Önemli yap') + '<hr>' + to('day:' + t, 'Bugüne taşı') + to('day:' + addD(t, 1), 'Yarına taşı') + mi('pick', 'Başka güne taşı…') + to('month:' + t.slice(0, 7), 'Bu ayın işlerine taşı') + mi('fut', 'Gelecek bir aya planla…') + (recs('collection').length ? mi('cols', 'Koleksiyona taşı…') : '') +
     '<hr>' + Object.entries(TY).filter(([k]) => k !== r.type).map(([k, x]) => mi('type', x[1][0].toLocaleUpperCase('tr') + x[1].slice(1) + ' yap', `data-t="${k}"`)).join('') + '<hr>' + mi('cancel', 'Bırak');
   else if (r.status === 'cancelled' || r.status === 'done') h = mi('reopen', 'Yeniden aç');
   openMenu(b, h + mi('hist', 'Geçmişi göster') + mi('book', `${TO[other()]} aktar`) + mi('del', 'Sil'), r.id);
@@ -305,7 +314,7 @@ function entryMenu(b, r) {
 function histHtml(id) {
   const c = B.chain(id), f = c[0], l = c[c.length - 1], w = (ms, t) => `<div>${t}<small>${ms ? dt(ms) : 'zamanı bilinmiyor'}</small></div>`; let o = [[createdOf(f), w(createdOf(f), `${esc(logTitle(f.log))} sayfasına yazıldı`)]];
   for (let i = 1; i < c.length; i++) o.push([closedOf(c[i - 1]), w(closedOf(c[i - 1]), `${esc(logTitle(c[i].log))} sayfasına ${c[i - 1].status === 'scheduled' ? 'planlandı' : 'taşındı'}`)]);
-  B.comments(l).forEach(x => o.push([x.created, w(x.created, `“${esc(x.text)}”`)])); o = o.sort((a, b) => a[0] - b[0]).map(x => x[1]).join('');
+  B.comments(l).forEach(x => o.push([x.created, w(x.created, x.type === 'task' ? `Alt iş yazıldı: ${esc(x.text)}` : `“${esc(x.text)}”`)], ...(x.status === 'done' ? [[x.closed, w(x.closed, `Alt iş bitti: ${esc(x.text)}`)]] : []))); o = o.sort((a, b) => a[0] - b[0]).map(x => x[1]).join('');
   if (l.status === 'done') o += w(closedOf(l), 'Bitti' + (createdOf(f) ? `, toplam ${span(closedOf(l) - createdOf(f))}` : '')); else if (l.status === 'cancelled') o += w(closedOf(l), 'Bırakıldı');
   else if (l.type === 'task' && createdOf(f)) o += `<div>Hâlâ açık<small>${span(B.now() - createdOf(f))} geçti</small></div>`;
   return `<div class="hist" style="padding:0 10px;border:0;margin:0"><b>${esc(l.text)}</b>${o}</div>` + mi('close', 'Kapat');
@@ -343,7 +352,7 @@ $('#menu').addEventListener('click', async ev => {
   if (a === 'pickok' && v) move(id, 'day:' + v);
   if (a === 'move') move(id, b.dataset.log);
   if (a === 'book') { const to = other(), from = B.space; if (await op({ op: 'book', id, to })) toast(`${TO[to]} aktarıldı.`, () => op({ op: 'book', id, to: from })); }
-  if (a === 'com') openThread(r);
+  if (a === 'com' || a === 'subadd') { ctask = a === 'subadd'; openThread(r); }
   if (a === 'pri') op({ op: 'set', id, priority: !r.priority });
   if (a === 'type') op({ op: 'set', id, type: b.dataset.t });
   if (a === 'cancel') op({ op: 'set', id, status: 'cancelled' });
@@ -364,9 +373,15 @@ const ACT = {
   space: b => switchTo(b.dataset.space),
   allover: b => openMenu(b, `<div class="hist" style="padding:0 10px">Bu defterdeki bütün kayıtlar, koleksiyonlar ve alışkanlıklar ${TO[other()]} geçecek. Orada olanlarla karışır, topluca geri alınamaz.</div>` + mi('allok', 'Hepsini aktar') + mi('close', 'Vazgeç'), '', true),
   thread: (b, id, r) => { if (thread === B.first(r).id) { thread = null; render(); } else openThread(r); },
-  cedit: (b, id) => { edit = id; render(); const i = field('edit'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, cdel: (b, id) => remove(id, 'Yorum'),
+  ctype: b => { ctask = !ctask; render(); field('com ' + thread)?.focus(); },
+  ctoggle: (b, id, r) => { const st = r.status === 'done' ? 'open' : 'done'; fresh = st === 'done' ? id : null; op({ op: 'sub', id, status: st }); },
+  cturn: (b, id, r) => op({ op: 'sub', id, type: r.type === 'task' ? '' : 'task' }),
+  cedit: (b, id) => { edit = id; render(); const i = field('edit'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, cdel: (b, id) => remove(id, byId(id).type === 'task' ? 'Alt iş' : 'Yorum'),
   tab: b => openTab(b.dataset.p), prev: () => step(-1), next: () => step(1), goto: b => openLog(b.dataset.log),
-  toggle: (b, id, r) => { fresh = r.status === 'done' ? null : id; op({ op: 'set', id, status: r.status === 'done' ? 'open' : 'done' }); },
+  toggle: async (b, id, r) => {
+    const close = r.status !== 'done', s = B.subs(r), left = s.all - s.done; fresh = close ? id : null;
+    if (await op({ op: 'set', id, status: close ? 'done' : 'open' }) && close && left) toast(`İş bitti, ${left} alt işi açık kaldı.`, () => op({ op: 'set', id, status: 'open' }));
+  },
   edit: (b, id, r) => { if (r.status === 'migrated' || r.status === 'scheduled') return; edit = id; render(); const i = field('edit'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); },
   menu: (b, id, r) => entryMenu(b, r), hmenu: (b, id) => openMenu(b, mi('ren', 'Adını değiştir') + mi('book', `${TO[other()]} aktar`) + mi('del', 'Sil'), id), cmenu: (b, id) => ACT.hmenu(b, id),
   mark: (b, id) => op({ op: 'mark', id, date: b.dataset.d, on: b.getAttribute('aria-pressed') !== 'true' }),
@@ -425,7 +440,7 @@ book.addEventListener('keydown', async e => {
   if (e.key !== 'Enter' || e.isComposing || !k) return; e.preventDefault(); if (k === 'edit') return saveEdit(i);
   const v = i.value.trim(); if (!v) return;
   if (k.startsWith('add ')) return add(k.slice(4), e.shiftKey);
-  if (k.startsWith('com ')) { draft[k] = i.value = ''; if (!await op({ op: 'comment', id: i.closest('[data-id]').dataset.id, text: v })) draft[k] = v; field(k)?.focus({ preventScroll: true }); field(k)?.scrollIntoView({ block: 'nearest' }); }
+  if (k.startsWith('com ')) { draft[k] = i.value = ''; const m = v.match(/^([-–•])\s+(?=\S)/), text = m ? v.slice(m[0].length) : v, task = m ? m[1] === '•' : ctask; if (!await op({ op: 'comment', id: i.closest('[data-id]').dataset.id, text, type: task ? 'task' : '' })) draft[k] = v; field(k)?.focus({ preventScroll: true }); field(k)?.scrollIntoView({ block: 'nearest' }); }
   if (k === 'habit') { draft.habit = i.value = ''; op({ op: 'addHabit', text: v }); }
   if (k === 'col') { draft.col = i.value = ''; const c = await op({ op: 'addCollection', text: v }); if (c) go({ p: 'kol', k: c.id }); }
   if (k === 'drive') link(v); if (k === 'join') link(v, null, true);

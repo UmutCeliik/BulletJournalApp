@@ -25,6 +25,7 @@ export function span(ms) {
 }
 
 /* Yorum: kind comment, entry = işin ilk kaydının kimliği; iş taşınsa da yorumlar onunla kalır.
+   type 'task' olan yorum alt iştir; status ve closed taşır.
    Defter: book 'is' ise iş defteri, yoksa özel defter. Yorum ve işaretler bağlı oldukları kaydın defterindedir.
    Kayıt alanları: id, kind (entry|comment|collection|habit|mark|setting), updated, deleted, order, text,
    type (task|event|note), status (open|done|migrated|scheduled|cancelled), priority,
@@ -152,8 +153,21 @@ export class Book {
     const c = this.chain(this.need(o.id, 'entry').id), last = c[c.length - 1];
     if (!text) throw new Error('Yorum boş olamaz');
     if (last.status !== 'open') throw new Error('Bu iş kapanmış, yorum eklemek için yeniden aç');
-    return this.put({ id: rid(), kind: 'comment', updated: now, order: this.next('comment'), created: now, text, entry: c[0].id });
+    return this.put({ id: rid(), kind: 'comment', updated: now, order: this.next('comment'), created: now, text, entry: c[0].id, ...(o.type === 'task' ? { type: 'task', status: 'open' } : {}) });
   }
+  /* alt işi kapatır/açar ya da yorumla alt iş arasında çevirir */
+  op_sub(o, text, now) {
+    const r = this.need(o.id, 'comment'), c = this.chain(r.entry);
+    if (c[c.length - 1]?.status !== 'open') throw new Error('Ana iş kapanmış, değiştirmek için yeniden aç');
+    if (o.type !== undefined) Object.assign(r, o.type === 'task' ? { type: 'task', status: r.status || 'open' } : { type: '', status: '', closed: 0 });
+    if (o.status !== undefined) {
+      if (r.type !== 'task' || !['open', 'done'].includes(o.status)) throw new Error('Geçersiz durum');
+      if (r.status !== o.status) r.closed = o.status === 'done' ? now : 0;
+      r.status = o.status;
+    }
+    this.touch(r); return r;
+  }
+  subs(r) { const s = this.comments(r).filter(c => c.type === 'task'); return { all: s.length, done: s.filter(c => c.status === 'done').length }; }
   /* kaydı tüm geçmişiyle, koleksiyonu içindekilerle, id yoksa defterdeki her şeyi diğer deftere aktarır */
   op_book(o) {
     const to = o.to === 'is' ? 'is' : '', set = r => { if ((r.book || '') !== to) { r.book = to; this.touch(r); } };
