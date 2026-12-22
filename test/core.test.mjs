@@ -87,6 +87,17 @@ test('mail: sabah özeti ve hatırlatma, birer kez', () => {
   b.apply({ op: 'mail', books: 'is' }); sync(); g.clock.day = '2026-12-23'; g.clock.time = '08:00'; g.run('postaci'); eq(g.mails[2].subject, 'Bugün: 1 iş'); // uygulama açılmasa da dünkü iş gelir
   b.apply({ op: 'mail', on: false }); sync(); g.clock.day = '2026-12-24'; g.run('postaci'); eq(g.mails.length, 3);
 });
+test('mail: etkinliğe 3, 2, 1 gün kala', () => {
+  const g = fakeDrive(KEY), b = mk('2026-12-28T07:00'), sync = () => { const r = JSON.parse(g.post(JSON.stringify({ key: KEY, push: b.takeDirty() }))); b.merge(r.records); }, subj = () => g.mails.splice(0).map(m => m.subject);
+  const e = add(b, 'Diş hekimi 14:00', 'day:2027-01-02', 'event'); add(b, 'görev', 'day:2027-01-02'); add(b, 'uzak', 'day:2027-02-02', 'event'); b.apply({ op: 'mail', on: true, hour: -1 }); sync();
+  const day = (d, t = '09:05') => { g.clock.day = d; g.clock.time = t; g.run('postaci'); g.run('postaci'); return subj(); };
+  assert.deepEqual(day('2026-12-29'), []); assert.deepEqual(day('2026-12-30', '08:50'), []);
+  assert.deepEqual(day('2026-12-30'), ['3 gün kala: Diş hekimi 14:00']); // ay ve yıl sınırını geçer
+  add(b, 'sonradan', 'day:2027-01-01', 'event'); sync(); assert.deepEqual(day('2026-12-30', '10:00'), []);
+  g.clock.day = '2026-12-31'; g.clock.time = '09:00'; g.run('postaci'); assert.match(g.mails[1].htmlBody, /2 Ocak Cumartesi, 2 gün kala/); assert.deepEqual(subj(), ['1 gün kala: sonradan', '2 gün kala: Diş hekimi 14:00']);
+  assert.deepEqual(day('2027-01-01'), ['1 gün kala: Diş hekimi 14:00']); assert.deepEqual(day('2027-01-02'), []); assert.deepEqual(day('2027-01-02', '13:35'), ['Diş hekimi 14:00', 'görev'].slice(0, 1));
+  b.apply({ op: 'mail', days: 0 }); sync(); assert.deepEqual(day('2027-02-01'), []); b.apply({ op: 'mail', days: 3 }); b.apply({ op: 'delete', id: e.id }); sync();
+});
 test('yazarken anlama', () => { // 2026-12-22 salı
   const T = '2026-12-22', L = 'day:' + T;
   for (const [i, w] of [['süt al', 'süt al|task|2026-12-22'], ['yarın 14:00 diş hekimi', '14:00 diş hekimi|event|2026-12-23'], ['raporu cuma günü gönder', 'Raporu gönder|task|2026-12-25'],

@@ -89,9 +89,11 @@ function postaci() {
   const m = db['set:mail']; if (!m || !m.on) return;
   const tz = m.tz || Session.getScriptTimeZone(), gun = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'), s = Utilities.formatDate(new Date(), tz, 'HH:mm').split(':'), dk = +s[0] * 60 + +s[1];
   const tasi = !db['set:autoCarry'] || db['set:autoCarry'].on !== false;
-  const acik = list.filter(function (r) {
+  const uygun = list.filter(function (r) {
     if (r.kind !== 'entry' || r.deleted || r.status !== 'open' || r.type === 'note' || String(r.log).indexOf('day:') !== 0) return false;
-    if (m.books === 'is' && r.book !== 'is' || m.books === 'ozel' && r.book === 'is') return false;
+    return !(m.books === 'is' && r.book !== 'is' || m.books === 'ozel' && r.book === 'is');
+  });
+  const acik = uygun.filter(function (r) {
     const d = r.log.slice(4); return d === gun || (r.type === 'task' && tasi && d < gun);
   }).sort(function (a, b) { return (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (a.order || 0) - (b.order || 0); });
 
@@ -103,6 +105,22 @@ function postaci() {
       gonder_(r.text, '<p style="font-size:18px"><b>' + kac_(r.text) + '</b></p><p>' + (kalan ? kalan + ' dakika kaldı.' : 'Şimdi başlıyor.') + '</p>', m);
       h.ids.push(r.id); props.setProperty('hatirlatilan', JSON.stringify(h));
     });
+  }
+  // Yaklaşan etkinlikler: her gün sabah saatinde, etkinlik başına bir mail
+  const kala = m.days === undefined ? 3 : m.days, saat = m.hour >= 0 ? m.hour : 9;
+  if (kala > 0 && dk >= saat * 60 && dk < saat * 60 + 240) {
+    let y = JSON.parse(props.getProperty('yaklasan') || '{}'); if (y.gun !== gun) y = { gun: gun, ids: [] };
+    if (!y.bitti) {
+      uygun.filter(function (r) { return r.type === 'event' && fark_(gun, r.log.slice(4)) >= 1 && fark_(gun, r.log.slice(4)) <= kala; })
+        .sort(function (a, b) { return a.log < b.log ? -1 : a.log > b.log ? 1 : (saat_(a.text) || 0) - (saat_(b.text) || 0); })
+        .forEach(function (r) {
+          if (y.ids.indexOf(r.id) >= 0) return;
+          const g = r.log.slice(4), n = fark_(gun, g) + ' gün kala';
+          gonder_(n + ': ' + r.text, '<p style="font-size:18px"><b>' + kac_(r.text) + '</b></p><p>' + tarih_(g) + ', ' + n + '.</p>', m);
+          y.ids.push(r.id); props.setProperty('yaklasan', JSON.stringify(y));
+        });
+      y.bitti = true; props.setProperty('yaklasan', JSON.stringify(y)); // gün içinde yeni yazılan için aynı gün mail atılmaz
+    }
   }
   if (m.hour >= 0 && dk >= m.hour * 60 && dk < m.hour * 60 + 240 && props.getProperty('sabah') !== gun) {
     if (acik.length) {
@@ -125,7 +143,13 @@ function gonder_(konu, html, m) {
   const link = /^https:\/\/[^"'<>\s]+$/.test(m.url || '') ? '<p style="margin-top:26px"><a href="' + m.url + '" style="color:#3152c8">Defteri aç</a></p>' : '';
   MailApp.sendEmail({ to: adres, subject: String(konu).slice(0, 200), name: 'Bullet Journal', htmlBody: '<div style="font:16px/1.5 Arial,sans-serif;color:#1c2140;max-width:560px">' + html + link + '</div>' });
   const lock = LockService.getScriptLock();
-  try { lock.waitLock(25000); esitle_({ push: [{ id: 'set:mailDurum', kind: 'setting', updated: Date.now(), adres: adres, son: Date.now() }] }); } finally { lock.releaseLock(); }
+  try { lock.waitLock(25000); esitle_({ push: [{ id: 'set:mailDurum', kind: 'setting', updated: Date.now(), adres: adres, son: Date.now(), surum: 2 }] }); } finally { lock.releaseLock(); }
+}
+function gunNo_(g) { const p = g.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]) / 864e5; }
+function fark_(a, b) { return gunNo_(b) - gunNo_(a); }
+function tarih_(g) {
+  const p = g.split('-').map(Number), ay = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'], ad = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+  return p[2] + ' ' + ay[p[1] - 1] + ' ' + ad[new Date(gunNo_(g) * 864e5).getUTCDay()];
 }
 function saat_(t) { const m = String(t).match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/); return m ? +m[1] * 60 + +m[2] : null; }
 function kac_(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }

@@ -170,14 +170,17 @@ const P = {
 };
 const mail = o => op({ op: 'mail', ...o, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, url: new URL('.', location.href).href });
 function mailHtml() {
-  const m = byId('set:mail') || { hour: 8, lead: 30, books: 'ikisi' }, d = byId('set:mailDurum'), h = '<h2>Mail bildirimleri</h2>';
+  const m = { hour: 8, lead: 30, days: 3, books: 'ikisi', ...byId('set:mail') }, d = byId('set:mailDurum'), h = '<h2>Mail bildirimleri</h2>';
   if (!st.bridge) return h + '<p>Mailleri Drive köprün gönderir. Önce Drive’a bağlan.</p>';
-  if (!d) return h + `<p>Sabah özeti ve hatırlatmalar yalnızca kendi Gmail adresine gelir. Köprünün mail gönderebilmesi için bir kez:</p><ol>
+  const steps = `<ol>
     <li>Yeni köprü kodunu kopyala.<br>${btn('code', 'Kodu kopyala', 'main')}</li>
     <li><a href="https://script.google.com/home" target="_blank" rel="noopener">Apps Script</a>’te köprü projeni aç, eski kodu silip bunu yapıştır, kaydet.</li>
-    <li>Üstteki işlev listesinden “kur”u seç, Çalıştır’a (Run) bas, izinleri ver. Deneme maili gelir ve bu sayfa kendiliğinden değişir.</li></ol><p>Yeniden dağıtma, adresin değişmesin.</p>`;
+    <li>Üstteki işlev listesinden “kur”u seç, Çalıştır’a (Run) bas, izin isterse ver. Deneme maili gelir ve bu adımlar bir dakika içinde kaybolur.</li></ol><p>Yeniden dağıtma, adresin değişmesin.</p>`;
+  if (!d) return h + `<p>Sabah özeti, yaklaşan etkinlikler ve hatırlatmalar yalnızca kendi Gmail adresine gelir. Köprünün mail gönderebilmesi için bir kez:</p>${steps}`;
+  const old = (d.surum || 1) < 2 ? `<p><b>Etkinliklerin günler öncesinden haber verilmesi için köprü kodunu yenile:</b></p>${steps}` : '';
   const sel = (k, o) => `<select data-mail="${k}" id="mail-${k}">${o.map(([v, t]) => `<option value="${v}" ${String(m[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-  return h + `<p>${m.on ? 'Açık.' : 'Kapalı.'} Mailler ${esc(d.adres || 'kendi adresin')} adresine gelir.${d.son ? ` Son mail ${dt(d.son)}.` : ''}</p>` + (m.on ? `<div class="set"><label for="mail-hour">Sabah özeti</label>${sel('hour', [[-1, 'Gönderme'], ...[5, 6, 7, 8, 9, 10, 11, 12].map(x => [x, pad(x) + ':00'])])}
+  return h + old + `<p>${m.on ? 'Açık.' : 'Kapalı.'} Mailler ${esc(d.adres || 'kendi adresin')} adresine gelir.${d.son ? ` Son mail ${dt(d.son)}.` : ''}</p>` + (m.on ? `<div class="set"><label for="mail-hour">Sabah özeti</label>${sel('hour', [[-1, 'Gönderme'], ...[5, 6, 7, 8, 9, 10, 11, 12].map(x => [x, pad(x) + ':00'])])}
+    <label for="mail-days">Etkinlik yaklaşınca</label>${sel('days', [[0, 'Haber verme'], [1, '1 gün kala'], [2, '2 ve 1 gün kala'], [3, '3, 2 ve 1 gün kala'], [7, 'Son 7 gün her gün']])}
     <label for="mail-lead">Saatli kayıtlar</label>${sel('lead', [[0, 'Hatırlatma'], [15, '15 dk önce'], [30, '30 dk önce'], [60, '1 saat önce'], [120, '2 saat önce']])}
     <label for="mail-books">Defterler</label>${sel('books', [['ikisi', 'Özel ve İş'], ['ozel', 'Yalnızca Özel'], ['is', 'Yalnızca İş']])}</div><p>Zamanlar yaklaşık 10 dakika oynayabilir.</p>` : '') + `<div class="acts">${btn('mail', m.on ? 'Mailleri kapat' : 'Mailleri aç', m.on ? '' : 'main')}</div>`;
 }

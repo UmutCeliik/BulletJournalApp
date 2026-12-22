@@ -9,7 +9,7 @@ Chrome'da çalışan kişisel defter. Bilgisayarda ve telefonda açılır, inter
 - **Yazarken anlar:** "yarın 14:00 diş hekimi" yarının etkinliği olur
 - **Otomatik taşıma:** bitmeyen iş ertesi gün bugüne, bitmeyen aylık iş yeni aya geçer
 - Aylık sayfa, gelecek planı, alışkanlıklar, koleksiyonlar, ay sonu değerlendirmesi, PDF, siyah kâğıt
-- **Mail:** sabah özeti ve saatli kayıtlar için hatırlatma, kendi adresine
+- **Mail:** sabah özeti, etkinliklere 3, 2 ve 1 gün kala haber, saatli kayıtlar için hatırlatma; yalnızca kendi adresine
 - **Google Drive** eşitlemesi, 30 günlük yedek ve **Claude Code** bağlantısı
 
 ## Yayınlama

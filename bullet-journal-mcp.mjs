@@ -175,8 +175,8 @@ class Book {
     r.on = !!o.on; this.put(r); this.touch(r); return r;
   }
   op_mail(o) {
-    const id = 'set:mail', r = this.db.get(id) || { id, kind: 'setting', updated: 0, on: false, hour: 8, lead: 30, books: 'ikisi' };
-    for (const k of ['on', 'hour', 'lead', 'books', 'tz', 'url']) if (o[k] !== undefined) r[k] = o[k];
+    const id = 'set:mail', r = this.db.get(id) || { id, kind: 'setting', updated: 0, on: false, hour: 8, lead: 30, days: 3, books: 'ikisi' };
+    for (const k of ['on', 'hour', 'lead', 'days', 'books', 'tz', 'url']) if (o[k] !== undefined) r[k] = o[k];
     this.put(r); this.touch(r); return r;
   }
   op_autoCarry(o) { const id = 'set:autoCarry', r = this.db.get(id) || { id, kind: 'setting', updated: 0 }; r.on = !!o.on; this.put(r); this.touch(r); return r; }
