@@ -74,6 +74,19 @@ test('köprü: anahtar, eski defter, yedek', () => {
   eq(g.root.dirs[0].dirs[0].files.length, 30);
   const s = fakeDrive('__ANAHTAR__'.slice(0, 5)); assert.ok(JSON.parse(s.post(JSON.stringify({ key: '__ANA' }))).error);
 });
+test('mail: sabah özeti ve hatırlatma, birer kez', () => {
+  const g = fakeDrive(KEY), b = mk('2026-12-22T07:00'), sync = () => { const r = JSON.parse(g.post(JSON.stringify({ key: KEY, push: b.takeDirty() }))); b.merge(r.records); };
+  add(b, 'Fatura <b>öde</b>', 'day:2026-12-22'); add(b, 'Toplantı 15:00', 'day:2026-12-22', 'event'); add(b, 'fikir', 'day:2026-12-22', 'note'); add(b, 'yarınki', 'day:2026-12-23'); b.space = 'is'; add(b, 'Sunum', 'day:2026-12-22'); b.space = null; sync();
+  g.run('postaci'); eq(g.mails.length, 0); // kapalıyken susar
+  g.run('kur'); g.run('kur'); eq(g.triggers.length, 1); eq(g.mails.length, 2); sync(); eq(b.get('set:mailDurum').adres, 'ben@example.com'); g.mails.length = 0;
+  b.apply({ op: 'mail', on: true, url: 'https://x.github.io/' }); sync();
+  g.clock.time = '07:55'; g.run('postaci'); eq(g.mails.length, 0);
+  g.clock.time = '08:05'; g.run('postaci'); g.run('postaci'); eq(g.mails.length, 1); eq(g.mails[0].subject, 'Bugün: 2 iş, 1 etkinlik'); eq(g.mails[0].to, 'ben@example.com');
+  assert.match(g.mails[0].htmlBody, /Fatura &lt;b&gt;/); assert.doesNotMatch(g.mails[0].htmlBody, /fikir|yarınki/); assert.match(g.mails[0].htmlBody, /İş, açık işler/);
+  g.clock.time = '14:25'; g.run('postaci'); eq(g.mails.length, 1); g.clock.time = '14:35'; g.run('postaci'); g.run('postaci'); eq(g.mails.length, 2); eq(g.mails[1].subject, 'Toplantı 15:00'); assert.match(g.mails[1].htmlBody, /25 dakika/);
+  b.apply({ op: 'mail', books: 'is' }); sync(); g.clock.day = '2026-12-23'; g.clock.time = '08:00'; g.run('postaci'); eq(g.mails[2].subject, 'Bugün: 1 iş'); // uygulama açılmasa da dünkü iş gelir
+  b.apply({ op: 'mail', on: false }); sync(); g.clock.day = '2026-12-24'; g.run('postaci'); eq(g.mails.length, 3);
+});
 test('yazarken anlama', () => { // 2026-12-22 salı
   const T = '2026-12-22', L = 'day:' + T;
   for (const [i, w] of [['süt al', 'süt al|task|2026-12-22'], ['yarın 14:00 diş hekimi', '14:00 diş hekimi|event|2026-12-23'], ['raporu cuma günü gönder', 'Raporu gönder|task|2026-12-25'],

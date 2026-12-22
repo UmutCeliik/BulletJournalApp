@@ -72,3 +72,60 @@ function yedek_(file, props) {
   while (fs.hasNext()) { const f = fs.next(); if (/^\d{4}-\d\d-\d\d\.json$/.test(f.getName())) old.push(f); }
   old.sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; }).slice(30).forEach(function (f) { f.setTrashed(true); });
 }
+
+/* ---- mail bildirimleri: yalnızca bu Google hesabının kendi adresine ---- */
+
+// Bir kez elle çalıştırılır: izinleri ister, 10 dakikalık zamanlayıcıyı kurar, deneme maili atar.
+function kur() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'postaci') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('postaci').timeBased().everyMinutes(10).create();
+  gonder_('Defterin mail göndermeye hazır', '<p>Bağlantı çalışıyor. Defterinde Ayarlar sayfasından bildirimleri açabilirsin.</p>', {});
+}
+
+function postaci() {
+  const props = PropertiesService.getScriptProperties(), file = dosya_(props); if (!file) return;
+  const list = JSON.parse(file.getBlob().getDataAsString('UTF-8') || '[]'), db = {};
+  list.forEach(function (r) { db[r.id] = r; });
+  const m = db['set:mail']; if (!m || !m.on) return;
+  const tz = m.tz || Session.getScriptTimeZone(), gun = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'), s = Utilities.formatDate(new Date(), tz, 'HH:mm').split(':'), dk = +s[0] * 60 + +s[1];
+  const tasi = !db['set:autoCarry'] || db['set:autoCarry'].on !== false;
+  const acik = list.filter(function (r) {
+    if (r.kind !== 'entry' || r.deleted || r.status !== 'open' || r.type === 'note' || String(r.log).indexOf('day:') !== 0) return false;
+    if (m.books === 'is' && r.book !== 'is' || m.books === 'ozel' && r.book === 'is') return false;
+    const d = r.log.slice(4); return d === gun || (r.type === 'task' && tasi && d < gun);
+  }).sort(function (a, b) { return (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (a.order || 0) - (b.order || 0); });
+
+  if (m.lead > 0) {
+    let h = JSON.parse(props.getProperty('hatirlatilan') || '{}'); if (h.gun !== gun) h = { gun: gun, ids: [] };
+    acik.forEach(function (r) {
+      const t = saat_(r.text), kalan = t === null ? -1 : t - dk;
+      if (r.log.slice(4) !== gun || kalan < 0 || kalan > m.lead || h.ids.indexOf(r.id) >= 0) return;
+      gonder_(r.text, '<p style="font-size:18px"><b>' + kac_(r.text) + '</b></p><p>' + (kalan ? kalan + ' dakika kaldı.' : 'Şimdi başlıyor.') + '</p>', m);
+      h.ids.push(r.id); props.setProperty('hatirlatilan', JSON.stringify(h));
+    });
+  }
+  if (m.hour >= 0 && dk >= m.hour * 60 && dk < m.hour * 60 + 240 && props.getProperty('sabah') !== gun) {
+    if (acik.length) {
+      const isler = acik.filter(function (r) { return r.type === 'task'; }), olay = acik.filter(function (r) { return r.type === 'event'; }).sort(function (a, b) { return (saat_(a.text) === null ? 1e4 : saat_(a.text)) - (saat_(b.text) === null ? 1e4 : saat_(b.text)); });
+      const satir = function (r) {
+        const yas = r.type === 'task' && r.created ? Math.floor((Date.now() - r.created) / 864e5) : 0;
+        return '<li style="margin:0 0 6px">' + (r.priority ? '<b style="color:#cc2b47">*</b> ' : '') + kac_(r.text) + (yas > 1 ? ' <span style="color:#656b82">' + yas + ' gündür açık</span>' : '') + '</li>';
+      };
+      const blok = function (ad, l) { return l.length ? '<h3 style="margin:22px 0 8px;font-size:16px">' + ad + '</h3><ul style="margin:0;padding-left:20px">' + l.map(satir).join('') + '</ul>' : ''; };
+      const defter = function (l, ad) { return m.books === 'ikisi' && l.some(function (r) { return r.book === 'is'; }) && l.some(function (r) { return r.book !== 'is'; })
+        ? blok('Özel, ' + ad, l.filter(function (r) { return r.book !== 'is'; })) + blok('İş, ' + ad, l.filter(function (r) { return r.book === 'is'; })) : blok(ad.charAt(0).toUpperCase() + ad.slice(1), l); };
+      gonder_('Bugün: ' + [isler.length ? isler.length + ' iş' : '', olay.length ? olay.length + ' etkinlik' : ''].filter(String).join(', '), defter(olay, 'etkinlikler') + defter(isler, 'açık işler'), m);
+    }
+    props.setProperty('sabah', gun);
+  }
+}
+
+function gonder_(konu, html, m) {
+  const adres = Session.getEffectiveUser().getEmail();
+  const link = /^https:\/\/[^"'<>\s]+$/.test(m.url || '') ? '<p style="margin-top:26px"><a href="' + m.url + '" style="color:#3152c8">Defteri aç</a></p>' : '';
+  MailApp.sendEmail({ to: adres, subject: String(konu).slice(0, 200), name: 'Bullet Journal', htmlBody: '<div style="font:16px/1.5 Arial,sans-serif;color:#1c2140;max-width:560px">' + html + link + '</div>' });
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(25000); esitle_({ push: [{ id: 'set:mailDurum', kind: 'setting', updated: Date.now(), adres: adres, son: Date.now() }] }); } finally { lock.releaseLock(); }
+}
+function saat_(t) { const m = String(t).match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/); return m ? +m[1] * 60 + +m[2] : null; }
+function kac_(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }

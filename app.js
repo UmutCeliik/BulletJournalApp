@@ -160,14 +160,27 @@ const P = {
       <li>Dağıt’a bas ve Drive iznini ver. Google “doğrulanmadı” derse Gelişmiş’e basıp devam et; kod senin kendi kodun.</li>
       <li>Verdiği web uygulaması adresini buraya yapıştır:<div class="line"><input data-k="drive" value="${esc(draft.drive || '')}" placeholder="https://script.google.com/macros/s/…/exec" aria-label="Köprü adresi"></div>${btn('link', 'Drive’a bağla')}</li></ol>`;
     const cmd = b && `irm ${base}bullet-journal-mcp.mjs -OutFile "$HOME\\bullet-journal-mcp.mjs"; claude mcp add --scope user bulletjournal '--' node "$HOME\\bullet-journal-mcp.mjs" "${b.url}" "${b.key}"`;
-    return [head('Ayarlar', '--sky') + '<h2>Google Drive</h2>' + g,
+    return [head('Ayarlar', '--sky') + '<h2>Google Drive</h2>' + g + (invite ? '' : mailHtml()),
       head('') + `<h2>Claude Code</h2><p>${b ? 'Komutu PowerShell’de bir kez çalıştır. Sonra Claude Code’a “yarına diş hekimini ekle” ya da “bu hafta ne bitirdim” diyebilirsin. Komut defterinin anahtarını içerir.' : 'Önce Drive’a bağlan, komut burada çıkacak.'}</p>${b ? `<div class="acts">${btn('copycmd', 'Komutu kopyala')}</div>` : ''}<div id="cmd" hidden>${esc(cmd)}</div>
       <h2>Gün sonu taşıma</h2><p>${B.autoCarry ? 'Açık. Bitmeyen işler ertesi gün bugüne, bitmeyen aylık işler yeni aya geçer.' : 'Kapalı. Bitmeyen işler yazıldıkları sayfada kalır.'}</p><div class="acts">${btn('auto', B.autoCarry ? 'Otomatik taşımayı kapat' : 'Otomatik taşımayı aç')}</div>
       <h2>Defterler</h2><p>Açık olan: ${FULL[B.space]}. D tuşu ya da defter düğmeleri diğerine geçirir. Tek bir kaydı aktarmak için menüsünü kullan.</p><div class="acts">${btn('allover', `Bu defterdeki her şeyi ${TO[other()]} aktar`)}</div>
-      <h2>Kâğıt</h2><div class="acts">${btn('paper', document.documentElement.dataset.kagit === 'siyah' ? 'Beyaz sayfaya geç' : 'Siyah sayfaya geç')}</div>
+      <h2>Görünüm</h2><div class="acts">${btn('paper', document.documentElement.dataset.kagit === 'siyah' ? 'Beyaz sayfaya geç' : 'Siyah sayfaya geç')}${btn('font', document.documentElement.dataset.yazi === 'el' ? 'Düz yazıya geç' : 'El yazısına geç')}</div>
       <h2>Dosya</h2><p>Masaüstü sürümündeki defterini de buradan yükleyebilirsin: %AppData%\\BulletJournal klasöründeki journal.json.</p><div class="acts">${btn('export', 'Defteri indir')}<button class="btn" data-a="import">Dosyadan yükle</button></div><input type="file" id="file" accept=".json" hidden>`];
   },
 };
+const mail = o => op({ op: 'mail', ...o, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, url: new URL('.', location.href).href });
+function mailHtml() {
+  const m = byId('set:mail') || { hour: 8, lead: 30, books: 'ikisi' }, d = byId('set:mailDurum'), h = '<h2>Mail bildirimleri</h2>';
+  if (!st.bridge) return h + '<p>Mailleri Drive köprün gönderir. Önce Drive’a bağlan.</p>';
+  if (!d) return h + `<p>Sabah özeti ve hatırlatmalar yalnızca kendi Gmail adresine gelir. Köprünün mail gönderebilmesi için bir kez:</p><ol>
+    <li>Yeni köprü kodunu kopyala.<br>${btn('code', 'Kodu kopyala', 'main')}</li>
+    <li><a href="https://script.google.com/home" target="_blank" rel="noopener">Apps Script</a>’te köprü projeni aç, eski kodu silip bunu yapıştır, kaydet.</li>
+    <li>Üstteki işlev listesinden “kur”u seç, Çalıştır’a (Run) bas, izinleri ver. Deneme maili gelir ve bu sayfa kendiliğinden değişir.</li></ol><p>Yeniden dağıtma, adresin değişmesin.</p>`;
+  const sel = (k, o) => `<select data-mail="${k}" id="mail-${k}">${o.map(([v, t]) => `<option value="${v}" ${String(m[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  return h + `<p>${m.on ? 'Açık.' : 'Kapalı.'} Mailler ${esc(d.adres || 'kendi adresin')} adresine gelir.${d.son ? ` Son mail ${dt(d.son)}.` : ''}</p>` + (m.on ? `<div class="set"><label for="mail-hour">Sabah özeti</label>${sel('hour', [[-1, 'Gönderme'], ...[5, 6, 7, 8, 9, 10, 11, 12].map(x => [x, pad(x) + ':00'])])}
+    <label for="mail-lead">Saatli kayıtlar</label>${sel('lead', [[0, 'Hatırlatma'], [15, '15 dk önce'], [30, '30 dk önce'], [60, '1 saat önce'], [120, '2 saat önce']])}
+    <label for="mail-books">Defterler</label>${sel('books', [['ikisi', 'Özel ve İş'], ['ozel', 'Yalnızca Özel'], ['is', 'Yalnızca İş']])}</div><p>Zamanlar yaklaşık 10 dakika oynayabilir.</p>` : '') + `<div class="acts">${btn('mail', m.on ? 'Mailleri kapat' : 'Mailleri aç', m.on ? '' : 'main')}</div>`;
+}
 const TABS = [['gun', 'Bugün', '--yellow'], ['ay', 'Ay', '--pink'], ['gelecek', 'Gelecek', '--mint'], ['aliskanlik', 'Alışkanlık', '--lilac'], ['dizin', 'Dizin', '--peach'], ['ayar', 'Ayarlar', '--sky']];
 const PARENT = { kol: 'dizin', degerlendirme: 'ay' };
 
@@ -190,7 +203,7 @@ function drawTrace() {
     else if (d <= t && r.type === 'note') { if (ch >= 0 && ch < 24) k = g('note', X(ch), y); }
     else if (d <= t && c && ch < 24) {
       const out = r.status !== 'open' && eh !== null, inDay = out && eh >= 0 && eh < 24, x1 = ch < 0 ? 0 : X(ch), x2 = Math.max(x1 + 3, inDay ? X(eh) : d === t ? X(day(now)) : W);
-      const col = { done: '--mint', open: '--yellow', cancelled: '--dot' }[r.status] || '--sky', end = r.status === 'open' ? (d === t ? '' : 'dot') : r.status === 'cancelled' ? 'note' : glyph(r);
+      const col = { done: '--mint', open: '--hi' }[r.status] || '--moved', end = r.status === 'open' ? (d === t ? '' : 'dot') : r.status === 'cancelled' ? 'note' : glyph(r);
       k = `<path class="hit" d="M${x1} ${y}H${x2}"/><path class="bar" style="stroke:var(${col})" d="M${x1} ${y}H${x2}"/>` + (ch >= 0 ? g('dot', x1, y) : '') + (end ? g(end, x2, y) : '');
       const lab = r.status === 'done' ? (inDay ? `${hm(e)}, ${span(e - c)}` : dt(e)) : r.status === 'open' && ch < 0 ? span(now - c) + ' oldu' : '';
       if (lab) k += x2 + 14 + lab.length * 7 < W ? `<text x="${x2 + 14}" y="${y + 5}">${esc(lab)}</text>` : x1 - 14 - lab.length * 7 > 0 ? `<text x="${x1 - 12}" y="${y + 5}" text-anchor="end">${esc(lab)}</text>` : `<text x="${(x1 + x2) / 2}" y="${y + 5}" text-anchor="middle" style="fill:var(--ink)">${esc(lab)}</text>`;
@@ -214,7 +227,7 @@ function render() {
   if (!B) return;
   if (V.p === 'kol' && !(byId(V.k) && !byId(V.k).deleted)) V = { p: 'dizin' };
   const f = document.activeElement, k = f?.dataset?.k, keep = k && { k, v: f.value, a: f.selectionStart, b: f.selectionEnd };
-  const af = !k && f?.dataset?.a && f.closest('#book') && [f.dataset.a, f.closest('[data-id]')?.dataset.id, f.dataset.d];
+  const af = !k && f?.dataset?.a && f.closest('#book,#bar') && [f.dataset.a, f.closest('[data-id]')?.dataset.id, f.dataset.d];
   const sc = [$('#L').scrollTop, $('#R').scrollTop], [l, r] = P[V.p]();
   $('#book').dataset.p = V.p;
   busy = true; $('#L').innerHTML = l; $('#R').innerHTML = r; busy = false; fresh = null;
@@ -222,12 +235,12 @@ function render() {
   $('#L').scrollTop = sc[0]; $('#R').scrollTop = sc[1];
   $('#tabs').innerHTML = TABS.map(([p, t, c]) => `<button data-a="tab" data-p="${p}" ${p === 'ay' ? `data-drop="month:${today().slice(0, 7)}"` : p === 'gelecek' ? `data-drop="future:${addM(today(), 1)}"` : p === 'gun' ? `data-drop="day:${today()}"` : ''} style="--c:var(${c})" ${p === (PARENT[V.p] || V.p) ? 'aria-current="page"' : ''}>${t}</button>`).join('');
   if (keep) { const n = field(keep.k); if (n) { if (keep.k === 'edit') { n.value = keep.v; grow(n); drawTrace(); } n.focus({ preventScroll: true }); n.setSelectionRange(keep.a, keep.b); } }
-  else if (af) [...document.querySelectorAll(`#book [data-a="${af[0]}"]`)].find(n => n.closest('[data-id]')?.dataset.id === af[1] && n.dataset.d === af[2])?.focus({ preventScroll: true });
+  else if (af) [...document.querySelectorAll(`#book [data-a="${af[0]}"],#bar [data-a="${af[0]}"]`)].find(n => n.closest('[data-id]')?.dataset.id === af[1] && n.dataset.d === af[2])?.focus({ preventScroll: true });
   drawBooks(); drawSync();
 }
 /* iki defter: her biri kendi kapağı ve kayıtlarıyla */
 function drawBooks() {
-  document.documentElement.dataset.defter = B.space; document.title = FULL[B.space];
+  document.documentElement.dataset.defter = B.space; $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--desk').trim(); document.title = FULL[B.space];
   $('#books').innerHTML = ['ozel', 'is'].map(k => { const n = B.raw('entry').filter(r => r.log === 'day:' + today() && r.status === 'open' && r.type === 'task' && (r.book === 'is') === (k === 'is')).length;
     return `<button data-a="space" data-space="${k}" aria-pressed="${k === B.space}" aria-label="${FULL[k]}${n ? `, bugün ${n} açık iş` : ''}">${NAME[k]}${n ? `<small>${n}</small>` : ''}</button>`; }).join('');
 }
@@ -342,7 +355,7 @@ $('#menu').addEventListener('keydown', e => {
 
 /* ---- olaylar ---- */
 document.addEventListener('pointerdown', e => { if (!$('#menu').hidden && !e.target.closest('#menu')) closeMenu(); });
-const book = $('#book');
+const book = document.body;
 function openThread(r) { thread = B.first(r).id; render(); field('com ' + thread)?.focus(); }
 const ACT = {
   space: b => switchTo(b.dataset.space),
@@ -359,7 +372,9 @@ const ACT = {
   auto: () => op({ op: 'autoCarry', on: !B.autoCarry }), review: () => go({ p: 'degerlendirme', k: V.k }), print: () => printMonth(V.k),
   rkeep: (b, id) => move(id, b.dataset.log), rdrop: async (b, id) => { if (await op({ op: 'set', id, status: 'cancelled' })) toast('Bırakıldı.', () => op({ op: 'set', id, status: 'open' })); },
   paper: () => { const r = document.documentElement, n = r.dataset.kagit === 'siyah' ? 'beyaz' : 'siyah'; r.dataset.kagit = n; localStorage.setItem('kagit', n); render(); },
-  code: async () => { const k = await st.bridgeKey(), t = await (await fetch('drive-koprusu.gs')).text(); copy(t.replace('__ANAHTAR__', k), 'Kod kopyalandı. Şimdi Google Apps Script’e yapıştır.'); },
+  font: () => { const r = document.documentElement, n = r.dataset.yazi === 'el' ? 'duz' : 'el'; r.dataset.yazi = n; localStorage.setItem('yazi', n); render(); document.fonts.ready.then(() => { growAll(); drawTrace(); }); },
+  mail: () => { const m = byId('set:mail'); mail({ on: !m?.on }); },
+  code: async () => { const k = st.bridge?.key || await st.bridgeKey(), t = await (await fetch('drive-koprusu.gs')).text(); copy(t.replace('__ANAHTAR__', k), 'Kod kopyalandı. Şimdi Google Apps Script’e yapıştır.'); },
   link: () => link(draft.drive || ''), join: () => link(draft.join || '', null, true), sync: async () => { await st.sync(); toast(st.error ? st.error + '.' : 'Eşitlendi.'); }, unlink: async () => { await st.disconnect(); toast('Bağlantı kesildi. Defterin bu tarayıcıda ve Drive’da duruyor.'); },
   invite: () => copy(new URL('.', location.href).href + '#bagla=' + encodeURIComponent(JSON.stringify(st.bridge)), 'Cihaz bağlantısı kopyalandı.'), copycmd: () => copy($('#cmd').textContent, 'Komut kopyalandı.'),
   accept: async () => { const v = invite; invite = null; await link(v.url, v.key); }, refuse: () => { invite = null; render(); },
@@ -377,6 +392,7 @@ async function link(url, key, join) {
   render();
 }
 book.addEventListener('change', async e => {
+  const mk = e.target.dataset.mail; if (mk) return mail({ [mk]: mk === 'books' ? e.target.value : +e.target.value });
   if (e.target.id !== 'file' || !e.target.files[0]) return;
   try { const l = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(l) || !l.every(r => r && typeof r.id === 'string' && typeof r.kind === 'string' && Number.isFinite(r.updated) && (r.kind !== 'entry' || (typeof r.log === 'string' && typeof r.text === 'string')))) throw 0; const n = B.merge(l); await st.commit(); render(); toast(n ? `${n} kayıt yüklendi.` : 'Dosyadaki her şey zaten defterde.'); }
   catch { toast('Bu dosya bir defter dosyası değil.'); }
@@ -431,6 +447,7 @@ book.addEventListener('dragend', () => { drag = null; over(null); });
 
 /* ---- başlangıç ---- */
 document.documentElement.dataset.kagit = localStorage.getItem('kagit') || 'beyaz';
+document.documentElement.dataset.yazi = localStorage.getItem('yazi') || 'duz';
 function readInvite() {
   if (!location.hash.startsWith('#bagla=')) return;
   const v = parseInvite(location.hash); if (v && v.url !== st.bridge?.url) invite = v;

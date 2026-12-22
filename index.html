@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#3d625c">
+<meta name="theme-color" content="#f3b72f">
 <title>Bullet Journal</title>
 <link rel="icon" href="simge-192.png">
 <link rel="apple-touch-icon" href="simge-512.png">
@@ -14,17 +14,16 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="book">
-  <div class="cover"></div>
-  <div class="stack left"></div><div class="stack right"></div>
+<header id="bar">
+  <div id="books" role="group" aria-label="Defter seç"></div>
+  <nav id="tabs" aria-label="Defter bölümleri"></nav>
+  <div id="sync" role="status"></div>
+</header>
+<main id="book">
   <section class="page left" id="L"></section>
   <section class="page right" id="R"></section>
   <div class="gutter"></div>
-  <div class="ribbon"></div>
-  <nav id="tabs" aria-label="Defter bölümleri"></nav>
-  <div id="books" role="group" aria-label="Defter seç"></div>
-  <div id="sync" role="status"></div>
-</div>
+</main>
 <div id="toast" role="status" hidden></div>
 <div id="menu" role="menu" hidden></div>
 <div id="print"></div>

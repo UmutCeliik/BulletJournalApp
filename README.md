@@ -9,6 +9,7 @@ Chrome'da çalışan kişisel defter. Bilgisayarda ve telefonda açılır, inter
 - **Yazarken anlar:** "yarın 14:00 diş hekimi" yarının etkinliği olur
 - **Otomatik taşıma:** bitmeyen iş ertesi gün bugüne, bitmeyen aylık iş yeni aya geçer
 - Aylık sayfa, gelecek planı, alışkanlıklar, koleksiyonlar, ay sonu değerlendirmesi, PDF, siyah kâğıt
+- **Mail:** sabah özeti ve saatli kayıtlar için hatırlatma, kendi adresine
 - **Google Drive** eşitlemesi, 30 günlük yedek ve **Claude Code** bağlantısı
 
 ## Yayınlama
@@ -33,4 +34,4 @@ Derleme ve bağımlılık yok. Yerelde açmak için `python3 -m http.server`, te
 | `drive-koprusu.gs` | Google Drive köprüsü |
 | `bullet-journal-mcp.mjs` | Claude Code betiği. `core.js` veya `araclar/mcp-govde.mjs` değişince `node araclar/mcp-birlestir.mjs` ile yenilenir |
 
-Aynı kayıt iki cihazda değiştiyse son değişiklik kalır. Yazı tipleri: Patrick Hand ve Caveat Brush (SIL Open Font License).
+Aynı kayıt iki cihazda değiştiyse son değişiklik kalır. Yazı tipleri: Hanken Grotesk, Bricolage Grotesque, Patrick Hand ve Caveat Brush (SIL Open Font License).
