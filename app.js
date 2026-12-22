@@ -139,7 +139,8 @@ const P = {
     if (invite) g = `<p>Bu cihaz, bağlantıdaki deftere bağlanmak istiyor:<span class="path">${esc(invite.url)}</span></p><p>Bağlantıyı kendi defterinden sen kopyaladıysan bağlan. Başkasından geldiyse bağlanma, yazdıkların onun Drive’ına gider.</p><div class="acts">${btn('accept', 'Defterime bağlan', 'main')}${btn('refuse', 'Vazgeç')}</div>`;
     else if (b) g = `<p>${st.error ? `<span class="bad">${esc(st.error)}. Yazdıkların bu cihazda duruyor, bağlantı gelince gönderilecek.</span>` : `Bağlı. Defterin Drive’ında BulletJournal klasöründe, son 30 günün yedeği de yanında.${st.last ? ` Son eşitleme ${dt(st.last)}.` : ''}`}</p><div class="acts">${btn('sync', 'Şimdi eşitle')}${btn('unlink', 'Bağlantıyı kes')}</div>
       <h2>Telefon ve başka bilgisayar</h2><p>Bu bağlantıyı diğer cihazında aç, defterin gelsin. Bağlantı defterinin anahtarıdır, kimseye gönderme.</p><div class="acts">${btn('invite', 'Cihaz bağlantısını kopyala')}</div>`;
-    else g = `<p>Şu an yalnızca bu tarayıcıda kayıtlı. Drive’a bağlamak için bir kez:</p><ol>
+    else g = `<p>Şu an yalnızca bu tarayıcıda kayıtlı.</p><h2>Defterin başka cihazda bağlıysa</h2><p>O cihazda Ayarlar’dan “Cihaz bağlantısını kopyala”ya bas, bağlantıyı buraya yapıştır. Aşağıdaki adımları tekrarlama.</p><div class="line"><input data-k="join" autocomplete="off" value="${esc(draft.join || '')}" placeholder="Cihaz bağlantısı" aria-label="Cihaz bağlantısı"></div><div class="acts">${btn('join', 'Bu cihazı bağla')}</div>
+      <h2>İlk kez bağlıyorsan</h2><ol>
       <li>Köprü kodunu kopyala.<br>${btn('code', 'Kodu kopyala', 'main')}</li>
       <li><a href="https://script.google.com/create" target="_blank" rel="noopener">Google Apps Script</a>’i aç, içindekileri sil, kodu yapıştır, kaydet.</li>
       <li>Dağıt (Deploy), Yeni dağıtım (New deployment), tür olarak Web uygulaması (Web app) seç. Yürüten: Ben (Me). Erişim: Herkes (Anyone).</li>
@@ -189,7 +190,7 @@ function drawTrace() {
 
 /* ---- çizme ---- */
 const field = k => [...document.querySelectorAll('#L input,#R input')].find(i => i.dataset.k === k);
-const draftKey = k => ({ habit: 'habit', col: 'col', drive: 'drive' })[k];
+const draftKey = k => ({ habit: 'habit', col: 'col', drive: 'drive', join: 'join' })[k];
 function render() {
   if (!B) return;
   if (V.p === 'kol' && !(byId(V.k) && !byId(V.k).deleted)) V = { p: 'dizin' };
@@ -261,7 +262,7 @@ function histHtml(id) {
 function toast(t, act, name = 'Geri al') {
   const e = $('#toast'); e.textContent = t; e.hidden = false; clearTimeout(tt);
   if (act) { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { e.hidden = true; act(); }; e.append(b); }
-  tt = setTimeout(() => e.hidden = true, act ? 7000 : 4500);
+  tt = setTimeout(() => e.hidden = true, act ? 7000 : Math.max(4500, t.length * 75));
 }
 async function remove(id, what) { if (await op({ op: 'delete', id })) toast(what + ' silindi.', () => op({ op: 'restore', id })); }
 async function move(id, log) { const from = byId(id).log; if (from !== log && await op({ op: 'move', id, log })) toast(logTitle(log) + ' sayfasına taşındı.', () => openLog(log), 'Sayfayı aç'); }
@@ -316,15 +317,20 @@ const ACT = {
   rkeep: (b, id) => move(id, b.dataset.log), rdrop: async (b, id) => { if (await op({ op: 'set', id, status: 'cancelled' })) toast('Bırakıldı.', () => op({ op: 'set', id, status: 'open' })); },
   paper: () => { const r = document.documentElement, n = r.dataset.kagit === 'siyah' ? 'beyaz' : 'siyah'; r.dataset.kagit = n; localStorage.setItem('kagit', n); render(); },
   code: async () => { const k = await st.bridgeKey(), t = await (await fetch('drive-koprusu.gs')).text(); copy(t.replace('__ANAHTAR__', k), 'Kod kopyalandı. Şimdi Google Apps Script’e yapıştır.'); },
-  link: () => link(draft.drive || ''), sync: async () => { await st.sync(); toast(st.error ? st.error + '.' : 'Eşitlendi.'); }, unlink: async () => { await st.disconnect(); toast('Bağlantı kesildi. Defterin bu tarayıcıda ve Drive’da duruyor.'); },
+  link: () => link(draft.drive || ''), join: () => link(draft.join || '', null, true), sync: async () => { await st.sync(); toast(st.error ? st.error + '.' : 'Eşitlendi.'); }, unlink: async () => { await st.disconnect(); toast('Bağlantı kesildi. Defterin bu tarayıcıda ve Drive’da duruyor.'); },
   invite: () => copy(new URL('.', location.href).href + '#bagla=' + encodeURIComponent(JSON.stringify(st.bridge)), 'Cihaz bağlantısı kopyalandı.'), copycmd: () => copy($('#cmd').textContent, 'Komut kopyalandı.'),
   accept: async () => { const v = invite; invite = null; await link(v.url, v.key); }, refuse: () => { invite = null; render(); },
   export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify([...B.db.values()], null, 1)], { type: 'application/json' })); a.download = `bullet-journal-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, import: () => $('#file').click(),
 };
 book.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const id = b.closest('[data-id]')?.dataset.id; ACT[b.dataset.a]?.(b, id, id && byId(id)); });
-async function link(url, key) {
-  try { await st.connect(url, key || await st.bridgeKey()); draft.drive = ''; toast(st.error ? st.error + '.' : 'Google Drive’a bağlandı.'); }
-  catch (e) { toast('Bağlanamadı: ' + e.message + (/ulaşılamadı|beklenmeyen/.test(e.message) ? '. Dağıtımda erişimin “Herkes” olduğundan emin ol.' : /Anahtar/.test(e.message) ? '. Kodu buradan yeniden kopyalayıp yeni dağıtım yap.' : '.')); }
+function parseInvite(t) {
+  try { const v = JSON.parse(decodeURIComponent(t.split('#bagla=')[1].trim())); return BRIDGE.test(v.url) && /^[0-9a-f]{64}$/.test(v.key) ? v : null; } catch { return null; }
+}
+async function link(url, key, join) {
+  const v = parseInvite(url); if (v) ({ url, key } = v);
+  else if (join) return toast(/script\.google\.com/.test(url) ? 'Bu, köprünün adresi; anahtarı içermiyor. Bağlı cihazda “Cihaz bağlantısını kopyala” ile aldığın bağlantıyı yapıştır.' : 'Bu bir cihaz bağlantısı değil. Bağlı cihazda Ayarlar’dan “Cihaz bağlantısını kopyala”ya bas.');
+  try { await st.connect(url, key || await st.bridgeKey()); draft.drive = draft.join = ''; toast(st.error ? st.error + '.' : 'Google Drive’a bağlandı.'); }
+  catch (e) { toast('Bağlanamadı: ' + e.message + (/ulaşılamadı|beklenmeyen/.test(e.message) ? '. Dağıtımda erişimin “Herkes” olduğundan emin ol.' : /Anahtar/.test(e.message) ? '. Bu köprüyü başka cihazda kurduysan kodu değiştirme; o cihazdan “Cihaz bağlantısını kopyala” ile aldığın bağlantıyı yukarıya yapıştır.' : '.')); }
   render();
 }
 book.addEventListener('change', async e => {
@@ -353,7 +359,7 @@ book.addEventListener('keydown', async e => {
   if (k.startsWith('add ')) return add(k.slice(4), e.shiftKey);
   if (k === 'habit') { draft.habit = i.value = ''; op({ op: 'addHabit', text: v }); }
   if (k === 'col') { draft.col = i.value = ''; const c = await op({ op: 'addCollection', text: v }); if (c) go({ p: 'kol', k: c.id }); }
-  if (k === 'drive') link(v);
+  if (k === 'drive') link(v); if (k === 'join') link(v, null, true);
 });
 const newLine = () => { let n = document.querySelector('#L .new input,#R .new input'); if (!n) { openTab('gun'); n = $('#L .new input'); } n.focus(); };
 document.addEventListener('keydown', e => {
@@ -377,7 +383,7 @@ book.addEventListener('dragend', () => { drag = null; over(null); });
 document.documentElement.dataset.kagit = localStorage.getItem('kagit') || 'beyaz';
 function readInvite() {
   if (!location.hash.startsWith('#bagla=')) return;
-  try { const v = JSON.parse(decodeURIComponent(location.hash.slice(7))); if (BRIDGE.test(v.url) && /^[0-9a-f]{64}$/.test(v.key) && v.url !== st.bridge?.url) invite = v; } catch {}
+  const v = parseInvite(location.hash); if (v && v.url !== st.bridge?.url) invite = v;
   history.replaceState(null, '', location.pathname); // anahtar adres çubuğunda kalmasın
 }
 async function tick() {
