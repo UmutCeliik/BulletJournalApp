@@ -4,6 +4,9 @@ Windows için kişisel defter uygulaması. Tek `.exe`, kurulum yok, internet ger
 
 - **Günlük, aylık, gelecek planı, alışkanlık, koleksiyon, dizin** sayfaları
 - **Otomatik taşıma:** bitmeyen günlük iş ertesi gün bugünün sayfasına yazılır, eskisi `>` olur. Aylık işler yeni aya, gelecek planı ayı gelince aylık sayfaya geçer. Uygulama kapalıysa açılışta yapılır.
+- **Hızlı ekleme:** her programda Ctrl+Alt+B ile açılan not kâğıdı; istenirse defter kapalıyken de çalışır
+- **Ay sonu değerlendirmesi:** açık kalan işleri yeni aya taşı ya da bırak
+- **PDF:** bir ayı yazdır ya da PDF olarak kaydet
 - **Google Drive:** "Masaüstü için Google Drive" klasörü üzerinden eşitleme ve 30 günlük yedek
 - **Claude Code:** `claude mcp add --scope user bulletjournal -- "C:\yol\BulletJournal.exe" mcp`
 
@@ -29,6 +32,7 @@ node simge.mjs ../BulletJournal.exe ../app.ico
 | `store.go` | Kayıtlar, taşıma kuralları, diske yazma |
 | `sync.go` | Google Drive eşitlemesi ve yedekler |
 | `mcp.go` | Claude Code araçları |
+| `quick_windows.go` | Hızlı ekleme penceresi ve Windows ile başlama |
 | `main.go`, `window.go` | Yerel sunucu ve pencere |
 | `web/` | Defter arayüzü |
 

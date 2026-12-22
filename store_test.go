@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,6 +67,14 @@ func syncAll(t *testing.T, ss ...*Store) {
 				t.Fatal(err)
 			}
 		}
+	}
+}
+
+func TestParseQuick(t *testing.T) {
+	for in, want := range map[string]string{"süt al": "süt al|task|false", "* fatura öde": "fatura öde|task|true", "o diş 14:00": "diş 14:00|event|false",
+		"- fikir": "fikir|note|false", "* o maç": "maç|event|true", "o": "o|task|false", "- ": "-|task|false", "ok tamam": "ok tamam|task|false"} {
+		x, ty, p := parseQuick(in)
+		eq(t, fmt.Sprintf("%s|%s|%v", x, ty, p), want)
 	}
 }
 

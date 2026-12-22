@@ -112,7 +112,22 @@ const P = {
       c += `<span class="d${k}">${i}</span><span class="w${k}">${DS[w]}</span><button class="row${k}" data-a="goto" data-log="day:${d}" aria-label="${dayName(d)} sayfasını aç">${it}</button>`;
     }
     return [head(MON[+m.slice(5) - 1], '--pink', m.slice(0, 4), btnPrev) + `<div class="cal">${c}</div>`,
-            head('Ayın işleri', '--pink', '', btnNext) + list('month:' + m)];
+            head('Ayın işleri', '--pink', '', btnNext) + list('month:' + m) +
+        `<div class="acts foot"><button class="btn" data-a="review">Ay sonu değerlendirmesi</button><button class="btn" data-a="print">PDF olarak kaydet</button></div>`];
+  },
+  degerlendirme() {
+    const m = V.k, v = review(m), now = S.today.slice(0, 7), next = m >= now ? addM(m, 1) : now;
+    const target = next > now ? 'future:' + next : 'month:' + next;
+    const mon = l => MON[+l.slice(5) - 1];
+    const left = v.open.map(r => { const there = r.log === target;
+      return `<div class="rv" data-id="${esc(r.id)}"><div class="t0"><span class="star">${r.priority ? '*' : ''}</span><span class="b">${svg('dot')}</span><span class="t">${esc(r.text)}${r.carry ? `<span class="tally ${r.carry > 2 ? 'many' : ''}">${r.carry} kez taşındı</span>` : ''}</span></div>
+        <div class="ch">${there ? `<span class="where">${mon(next)} sayfasında</span>` : `<button class="btn s" data-a="rkeep" data-log="${target}">${mon(next)} ayına taşı</button>`}<button class="btn s" data-a="rdrop">Bırak</button></div></div>`; }).join('');
+    const small = a => a.map(r => entry(r)).join('');
+    return [head(mon(m) + ' değerlendirmesi', '--pink', '', btnPrev) +
+        (v.open.length ? `<p>${v.open.length} iş hâlâ açık. Her biri için sor: gerçekten gerekli mi?</p>${left}` : `<p>${v.done.length ? 'Açık iş kalmadı.' : 'Bu ayda henüz iş yok.'}</p>`),
+      head('Biten işler', '--mint', String(v.done.length), btnNext) + (small(v.done) || '<p class="empty">Bu ay biten iş yok.</p>') +
+        (v.dropped.length ? `<h2>Bırakılanlar</h2>${small(v.dropped)}` : '') +
+        (v.habits.length ? `<h2>Alışkanlıklar</h2>${v.habits.map(h => `<div class="idx plain"><span>${esc(h.text)}</span><span>${h.n} gün</span></div>`).join('')}` : '')];
   },
   gelecek() {
     const f = i => { const m = addM(V.k, i); return `<div class="fut"><h2><button data-a="goto" data-log="month:${m}">${monName(m)}</button></h2>${
@@ -172,9 +187,39 @@ const P = {
     return [head('Ayarlar', '--mint') + '<h2>Google Drive</h2>' + g + '<h2>Başka bilgisayarda kullanmak</h2><p>O bilgisayara da Masaüstü için Google Drive’ı kur, bu uygulamayı aç ve aynı Drive klasörüne bağlan. Defterin kendiliğinden gelir.</p>',
       head('', '--mint') + `<h2>Gün sonu taşıma</h2><p>${on ? 'Açık. Bitmeyen günlük işler ertesi gün bugünün sayfasına, bitmeyen aylık işler yeni aya geçer. Gelecek planındaki kayıtlar ayı gelince aylık sayfaya yazılır.' : 'Kapalı. Bitmeyen işler yazıldıkları sayfada kalır, istediğini menüsünden taşırsın.'}</p><div class="acts"><button class="btn" data-a="auto">${on ? 'Otomatik taşımayı kapat' : 'Otomatik taşımayı aç'}</button></div>
       <h2>Claude Code</h2><p>Bu komutu terminalde bir kez çalıştır. Sonra Claude Code’a “yarına diş hekimini ekle” ya da “açık işlerimi özetle” diyebilirsin.</p><code class="cmd" id="cmd">claude mcp add --scope user bulletjournal -- "${esc(S.exe)}" mcp</code><div class="acts"><button class="btn" data-a="copy">Komutu kopyala</button></div>
+      <h2>Hızlı ekleme</h2><p>${S.quickKey ? `Herhangi bir programdayken <b>${S.quickKey}</b> tuşlarına bas, yaz, Enter’la bugüne ekle. ${S.stay ? 'Defter kapalıyken de çalışır ve Windows ile birlikte başlar.' : 'Şu an yalnızca defter açıkken çalışır.'}` : '<span class="bad">Kısayol alınamadı: Ctrl+Alt+B ve Ctrl+Alt+J başka programlarca kullanılıyor.</span>'}</p>${S.quickKey ? `<div class="acts"><button class="btn" data-a="stay">${S.stay ? 'Yalnızca defter açıkken çalışsın' : 'Defter kapalıyken de çalışsın'}</button></div>` : ''}
       <h2>Dosyalar</h2><p>Defterin bu bilgisayardaki yeri:<span class="path">${esc(S.dataDir)}</span></p>`];
   },
 };
+
+/* bir ayın işlerini, taşındıkları son yere kadar izleyip toplar */
+function review(m) {
+  const all = recs('entry'), map = new Map(all.map(r => [r.id, r])), open = new Map(), next = m >= S.today.slice(0, 7) ? addM(m, 1) : S.today.slice(0, 7);
+  const mine = all.filter(r => r.type === 'task' && (r.log.startsWith('day:' + m) || r.log === 'month:' + m));
+  for (let r of mine) {
+    for (let i = 0; i < 500 && r && r.to && (r.status === 'migrated' || r.status === 'scheduled'); i++) r = map.get(r.to);
+    if (r && r.status === 'open' && !/^(col|future):/.test(r.log) && !(r.log.startsWith('day:') && r.log.slice(4) > S.today && r.log.slice(4, 11) > m)) open.set(r.id, r);
+  }
+  const days = recs('mark').filter(k => k.on && k.id.split('|')[1].startsWith(m)).map(k => k.id.split('|')[0]);
+  return { next, open: [...open.values()].sort((a, b) => (b.carry || 0) - (a.carry || 0)),
+    done: mine.filter(r => r.status === 'done'), dropped: mine.filter(r => r.status === 'cancelled'),
+    habits: recs('habit').map(h => ({ text: h.text, n: days.filter(d => d === h.id).length })).filter(h => h.n) };
+}
+
+/* ---- yazdırma / PDF ---- */
+function printMonth(m) {
+  const n = new Date(+m.slice(0, 4), +m.slice(5), 0).getDate(), v = review(m), E = a => a.map(r => entry(r)).join('');
+  const days = [...Array(n)].map((_, i) => `${m}-${pad(i + 1)}`);
+  const sec = (t, h) => h ? `<section><h2>${t}</h2>${h}</section>` : '';
+  const ms = new Set(recs('mark').filter(r => r.on).map(r => r.id)), hs = recs('habit');
+  const hab = v.habits.length ? `<div class="hab" style="grid-template-columns:28mm repeat(${n},1fr)"><span></span>${days.map((_, i) => `<span class="h">${i + 1}</span>`).join('')}${hs.map((h, j) => `<span class="n">${esc(h.text)}</span>${days.map(d => `<span class="c${ms.has(h.id + '|' + d) ? ' on' : ''}" style="--h:var(${HC[j % 6]})"></span>`).join('')}`).join('')}</div>` : '';
+  const sum = [`${v.done.length} iş bitti`, v.dropped.length && `${v.dropped.length} iş bırakıldı`, v.open.length && `${v.open.length} iş açık`].filter(Boolean).join(', ');
+  $('#print').innerHTML = `<h1 style="--hl:var(--pink)">${monName(m)}</h1><p class="psum">${sum}.</p>` + sec('Ayın işleri', E(inLog('month:' + m))) + sec('Alışkanlıklar', hab) +
+    days.map(d => sec(`${dayName(d)} <small>${DAY[D(d).getDay()]}</small>`, E(inLog('day:' + d)))).join('');
+  const old = document.title; document.title = 'Bullet Journal ' + monName(m);
+  addEventListener('afterprint', () => { document.title = old; $('#print').innerHTML = ''; }, { once: true });
+  document.fonts.ready.then(() => print());
+}
 const TABS = [['gun', 'Bugün', '--yellow'], ['ay', 'Ay', '--pink'], ['gelecek', 'Gelecek', '--mint'], ['aliskanlik', 'Alışkanlık', '--lilac'], ['dizin', 'Dizin', '--peach'], ['ayar', 'Ayarlar', '--sky']];
 
 /* ---- çizme ---- */
@@ -187,7 +232,7 @@ function render() {
   const [l, r] = P[V.p]();
   busy = true; $('#L').innerHTML = l; $('#R').innerHTML = r; busy = false;
   $('#L').scrollTop = sc[0]; $('#R').scrollTop = sc[1];
-  $('#tabs').innerHTML = TABS.map(([p, t, c]) => `<button data-a="tab" data-p="${p}" style="--c:var(${c})" ${p === V.p || (p === 'dizin' && V.p === 'kol') ? 'aria-current="page"' : ''}>${t}</button>`).join('');
+  $('#tabs').innerHTML = TABS.map(([p, t, c]) => `<button data-a="tab" data-p="${p}" style="--c:var(${c})" ${p === V.p || (p === 'dizin' && V.p === 'kol') || (p === 'ay' && V.p === 'degerlendirme') ? 'aria-current="page"' : ''}>${t}</button>`).join('');
   if (keep) { const n = field(keep.k); if (n) { if (!keep.k.startsWith('add') && !draftKey(keep.k)) n.value = keep.v; n.focus({ preventScroll: true }); n.setSelectionRange(keep.a, keep.b); } }
 }
 const field = k => [...document.querySelectorAll('#L input,#R input')].find(i => i.dataset.k === k);
@@ -198,7 +243,7 @@ function go(v, dir) {
   closeMenu(); edit = null; document.activeElement?.blur();
   document.querySelectorAll('.leaf,.under').forEach(x => x.remove());
   const L = $('#L'), R = $('#R'), oL = L.cloneNode(true), oR = R.cloneNode(true);
-  const order = p => TABS.findIndex(t => t[0] === (p === 'kol' ? 'dizin' : p)) + (p === 'kol' ? .5 : 0);
+  const sub = { kol: 'dizin', degerlendirme: 'ay' }, order = p => TABS.findIndex(t => t[0] === (sub[p] || p)) + (sub[p] ? .5 : 0);
   dir = dir || (v.p === V.p ? (String(v.k) > String(V.k) ? 1 : -1) : order(v.p) > order(V.p) ? 1 : -1);
   V = v; L.scrollTop = R.scrollTop = 0; render();
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
@@ -220,7 +265,7 @@ function openLog(l) {
 }
 function step(n) {
   if (V.p === 'gun') go({ p: 'gun', k: addD(V.k, n) });
-  else if (V.p === 'ay' || V.p === 'aliskanlik') go({ p: V.p, k: addM(V.k, n) });
+  else if (['ay', 'aliskanlik', 'degerlendirme'].includes(V.p)) go({ p: V.p, k: addM(V.k, n) });
   else if (V.p === 'gelecek') go({ p: V.p, k: addM(V.k, n * 6) });
 }
 
@@ -299,6 +344,11 @@ $('#book').addEventListener('click', async e => {
   if (a === 'mark') op({ op: 'mark', id, date: b.dataset.d, on: b.getAttribute('aria-pressed') !== 'true' });
   if (a === 'ntype') { const l = b.closest('[data-log]').dataset.log, t = Object.keys(TY); ntype[l] = t[(t.indexOf(ntype[l] || 'task') + 1) % 3]; render(); field('add ' + l).focus(); }
   if (a === 'auto') { const s = byId('set:autoCarry'); op({ op: 'autoCarry', on: !(!s || s.on) }); }
+  if (a === 'review') go({ p: 'degerlendirme', k: V.k });
+  if (a === 'print') printMonth(V.k);
+  if (a === 'rkeep' && await op({ op: 'move', id, log: b.dataset.log })) toast(logTitle(b.dataset.log) + ' sayfasına taşındı.');
+  if (a === 'rdrop' && await op({ op: 'set', id, status: 'cancelled' })) toast('Bırakıldı.', () => op({ op: 'set', id, status: 'open' }));
+  if (a === 'stay') try { S = (await api('/api/stay', { on: !S.stay })).state; render(); } catch (e) { toast(e.message + '.'); }
   if (a === 'link') drive(S.driveFound);
   if (a === 'unlink') drive('');
   if (a === 'copy') { try { await navigator.clipboard.writeText($('#cmd').textContent); toast('Komut kopyalandı.'); } catch { getSelection().selectAllChildren($('#cmd')); toast('Komut seçildi, Ctrl+C ile kopyala.'); } }

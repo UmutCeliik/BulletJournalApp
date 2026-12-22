@@ -26,6 +26,7 @@ type App struct {
 	clients map[chan struct{}]bool
 	last    time.Time // son pencerenin kapandığı an
 	syncErr string
+	key     string // hızlı ekleme kısayolu
 	sig     string
 	wake    chan struct{}
 	quit    chan struct{}
@@ -46,6 +47,7 @@ func main() {
 		serveMCP(s, os.Stdin, os.Stdout)
 		return
 	}
+	hidden := len(os.Args) > 1 && os.Args[1] == "arka-plan"
 	// Zaten açıksa ikinci kopya başlatma, yeni pencere aç.
 	var r running
 	if b, err := os.ReadFile(s.path("running.json")); err == nil && json.Unmarshal(b, &r) == nil {
@@ -55,7 +57,9 @@ func main() {
 		if res, err := c.Do(req); err == nil {
 			res.Body.Close()
 			if res.StatusCode == 200 {
-				openWindow(s, pageURL(r))
+				if !hidden {
+					openWindow(s, pageURL(r))
+				}
 				return
 			}
 		}
@@ -73,7 +77,22 @@ func main() {
 	a.tick()
 	go a.loop()
 	go http.Serve(ln, a.routes())
-	if os.Getenv("BUJO_NO_WINDOW") != "" {
+	if s.config().Stay {
+		setAutostart(true) // .exe taşındıysa başlangıç yolu yenilenir
+	}
+	go quickAdd(func(key string) {
+		a.mu.Lock()
+		a.key = key
+		a.mu.Unlock()
+	}, func(text string) error {
+		t, typ, pri := parseQuick(text)
+		_, err := s.do(Op{Op: "add", Text: &t, Type: &typ, Priority: &pri, Log: "day:" + s.today()})
+		a.poke()
+		return err
+	})
+	if hidden {
+		// pencere yok, yalnızca kısayol dinlenir
+	} else if os.Getenv("BUJO_NO_WINDOW") != "" {
 		fmt.Println(pageURL(r))
 	} else {
 		openWindow(s, pageURL(r))
@@ -84,6 +103,13 @@ func main() {
 }
 
 func pageURL(r running) string { return fmt.Sprintf("http://127.0.0.1:%d/#%s", r.Port, r.Token) }
+
+func (a *App) poke() {
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
+}
 
 func (a *App) tick() {
 	err := a.s.sync()
@@ -115,15 +141,21 @@ func (a *App) tick() {
 
 func (a *App) loop() {
 	for {
+		a.mu.Lock()
+		wait := 4 * time.Second
+		if len(a.clients) == 0 && time.Since(a.last) > 15*time.Second {
+			wait = time.Minute // kimse bakmıyorken diski yorma
+		}
+		a.mu.Unlock()
 		select {
 		case <-a.wake:
-		case <-time.After(4 * time.Second):
+		case <-time.After(wait):
 		}
 		a.tick()
 		a.mu.Lock()
 		idle := len(a.clients) == 0 && time.Since(a.last) > 10*time.Second
 		a.mu.Unlock()
-		if idle && os.Getenv("BUJO_NO_WINDOW") == "" {
+		if idle && !a.s.config().Stay && os.Getenv("BUJO_NO_WINDOW") == "" {
 			close(a.quit)
 			return
 		}
@@ -140,7 +172,7 @@ func (a *App) state() map[string]any {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	st := map[string]any{"records": recs, "today": a.s.today(), "driveDir": c.DriveDir, "syncError": a.syncErr,
-		"dataDir": a.s.Dir, "exe": exe}
+		"dataDir": a.s.Dir, "exe": exe, "quickKey": a.key, "stay": c.Stay}
 	if c.DriveDir == "" {
 		st["driveFound"] = findDrive()
 	}
@@ -187,10 +219,7 @@ func (a *App) routes() http.Handler {
 			fail(w, err)
 			return
 		}
-		select {
-		case a.wake <- struct{}{}:
-		default:
-		}
+		a.poke()
 		reply(w, map[string]any{"record": rec, "state": a.state()})
 	})
 	api("POST /api/drive", func(w http.ResponseWriter, r *http.Request) {
@@ -211,12 +240,28 @@ func (a *App) routes() http.Handler {
 		a.tick()
 		reply(w, map[string]any{"state": a.state()})
 	})
+	api("POST /api/stay", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ On bool }
+		json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in)
+		err := setAutostart(in.On)
+		if err == nil {
+			c := a.s.config()
+			c.Stay = in.On
+			err = a.s.saveConfig(c)
+		}
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		reply(w, map[string]any{"state": a.state()})
+	})
 	api("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		ch := make(chan struct{}, 1)
 		a.mu.Lock()
 		a.clients[ch] = true
 		a.mu.Unlock()
+		a.poke()
 		defer func() {
 			a.mu.Lock()
 			delete(a.clients, ch)

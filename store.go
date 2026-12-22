@@ -39,6 +39,7 @@ type DB map[string]*Record
 type Config struct {
 	DeviceID string `json:"deviceId"`
 	DriveDir string `json:"driveDir,omitempty"`
+	Stay     bool   `json:"stay,omitempty"` // pencere kapansa da hızlı ekleme için açık kal
 }
 
 type Store struct {
@@ -501,6 +502,29 @@ func (s *Store) apply(db DB, o Op) (*Record, error) {
 		return db[id], nil
 	}
 	return nil, fmt.Errorf("bilinmeyen işlem: %q", o.Op)
+}
+
+// parseQuick satır başındaki imleri okur: "o " etkinlik, "- " not, "* " önemli.
+func parseQuick(v string) (text, typ string, priority bool) {
+	v, typ = strings.TrimSpace(v), "task"
+	for {
+		mark, rest, ok := strings.Cut(v, " ")
+		if rest = strings.TrimSpace(rest); !ok || rest == "" {
+			return v, typ, priority
+		}
+		switch mark {
+		case "*":
+			v, priority = rest, true
+			continue
+		case "o", "O":
+			return rest, "event", priority
+		case "-", "–":
+			return rest, "note", priority
+		case "•":
+			return rest, "task", priority
+		}
+		return v, typ, priority
+	}
 }
 
 func (s *Store) do(o Op) (*Record, error) {
