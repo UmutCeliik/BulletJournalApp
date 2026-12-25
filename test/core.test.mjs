@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { Book, parseLine, createdOf, closedOf, span } from '../core.js';
+import { Book, iso, parseLine, occurs, upcoming, describe, createdOf, closedOf, span } from '../core.js';
 import { build } from '../araclar/mcp-birlestir.mjs';
 import { fakeDrive } from './sahte-drive.mjs';
 const eq = assert.equal, KEY = 'k'.repeat(40);
@@ -58,6 +58,51 @@ test('alt işler', () => {
   const c = b.log('day:2026-12-23')[0]; eq(c.text, 'PoC'); assert.deepEqual(b.subs(c), { all: 1, done: 1 }); eq(page(b, 'day:2026-12-23'), 'PoC=open'); // alt iş kendi başına taşınmaz
   b.apply({ op: 'sub', id: n.id, type: 'task' }); eq(b.subs(c).all, 2); b.apply({ op: 'sub', id: x.id, status: 'open' }); eq(x.closed, 0); b.apply({ op: 'sub', id: x.id, type: '' }); eq(b.subs(c).all, 1);
   b.apply({ op: 'set', id: c.id, status: 'done' }); assert.throws(() => b.apply({ op: 'sub', id: n.id, status: 'done' }), /Ana iş/);
+});
+const rep = (b, text, every, unit, start, x = {}) => b.apply({ op: 'repeat', text, every, unit, start, ...x });
+test('tekrar: günü geçen yapılmadı olur, taşınmaz', () => {
+  const b = mk('2026-12-25T10:00'), q = rep(b, 'ilaç', 2, 'day', '2026-12-25'), p = 'day:2026-12-'; eq(page(b, p + 25), 'ilaç=open');
+  b.apply({ op: 'set', id: b.log(p + 25)[0].id, status: 'done' }); b.at('2026-12-27T23:59'); eq(page(b, p + 26), ''); eq(page(b, p + 27), 'ilaç=open');
+  b.at('2026-12-31T08:00'); eq(page(b, p + 27), 'ilaç=failed'); eq(page(b, p + 29), 'ilaç=failed'); eq(page(b, p + 31), 'ilaç=open'); // defter günlerce kapalıydı
+  const r = b.results(q); assert.deepEqual([r.done, r.failed, r.streak], [1, 2, 0]); const f = b.log(p + 27)[0]; eq(closedOf(f), new Date('2026-12-28T00:00').getTime());
+  assert.throws(() => b.apply({ op: 'move', id: b.log(p + 31)[0].id, log: 'day:2027-01-01' })); b.apply({ op: 'set', id: f.id, status: 'done' }); b.apply({ op: 'set', id: b.log(p + 29)[0].id, status: 'cancelled' }); assert.deepEqual([b.results(q).failed, b.results(q).streak], [0, 2]);
+  b.apply({ op: 'autoCarry', on: false }); b.at('2027-01-01T08:00'); eq(page(b, p + 31), 'ilaç=failed'); eq(b.review('2026-12').failed.length, 1); eq(b.review('2026-12').open.length, 0);
+  b.apply({ op: 'set', id: b.log(p + 31)[0].id, status: 'done' }); b.apply({ op: 'set', id: b.log(p + 31)[0].id, status: 'open' }); eq(page(b, p + 31), 'ilaç=failed');
+});
+test('tekrar: aralıklar', () => {
+  const q = o => ({ days: [], until: '', ...o });
+  assert.deepEqual(upcoming(q({ every: 1, unit: 'month', start: '2026-12-31' }), '2026-12-25', 4), ['2026-12-31', '2027-01-31', '2027-02-28', '2027-03-31']);
+  assert.deepEqual(upcoming(q({ every: 2, unit: 'week', days: [1, 4], start: '2026-12-24' }), '2026-12-25', 3), ['2027-01-04', '2027-01-07', '2027-01-18']);
+  assert.deepEqual(upcoming(q({ every: 12, unit: 'month', start: '2024-02-29' }), '2026-12-25', 2), ['2027-02-28', '2028-02-29']);
+  assert.deepEqual(upcoming(q({ every: 3, unit: 'day', start: '2026-12-25', until: '2026-12-30' }), '2026-12-25', 9), ['2026-12-25', '2026-12-28']);
+  eq(describe(q({ every: 1, unit: 'week', days: [4, 1], start: 'x' })), 'Her hafta Pazartesi ve Perşembe'); eq(describe(q({ every: 3, unit: 'month', start: '2026-12-05' })), '3 ayda bir, ayın 5. günü');
+});
+test('tekrar: düzenleme, duraklatma, silme geçmişe dokunmaz', () => {
+  const b = mk('2026-12-20T10:00'), q = rep(b, 'su', 1, 'day', '2026-12-01'); eq(b.results(q).all.length, 1); // geçmişe yapılmadı yazmaz
+  b.at('2026-12-22T10:00'); eq(b.results(q).failed, 2); b.apply({ op: 'repeat', id: q.id, text: 'su iç', every: 1, unit: 'week', days: [5], start: '2026-12-22' }); eq(page(b, 'day:2026-12-22'), ''); eq(page(b, 'day:2026-12-21'), 'su=failed');
+  b.at('2026-12-25T10:00'); eq(page(b, 'day:2026-12-25'), 'su iç=open'); b.apply({ op: 'repeat', id: q.id, paused: true }); eq(page(b, 'day:2026-12-25'), '');
+  b.at('2027-01-08T10:00'); eq(b.results(q).failed, 2); b.apply({ op: 'repeat', id: q.id, paused: false }); eq(page(b, 'day:2027-01-08'), 'su iç=open'); eq(page(b, 'day:2027-01-01'), '');
+  b.apply({ op: 'delete', id: q.id }); eq(page(b, 'day:2027-01-08'), ''); b.apply({ op: 'restore', id: q.id }); eq(page(b, 'day:2027-01-08'), 'su iç=open'); b.apply({ op: 'book', id: q.id, to: 'is' }); eq(b.log('day:2027-01-08')[0].book, 'is');
+  for (const o of [{ every: 0 }, { unit: 'x' }, { unit: 'week', days: [] }, { start: '2026-02-30' }, { until: '2020-01-01' }, { text: ' ' }]) assert.throws(() => rep(b, 'a', 1, 'day', '2027-01-08', o), JSON.stringify(o));
+});
+test('tekrar: iki cihazda tek kayıt, geç gelen "bitti" kazanır', () => {
+  const g = fakeDrive(KEY), a = mk('2026-12-25T09:00'), b = mk('2026-12-25T09:00'), sync = x => x.merge(JSON.parse(g.post(JSON.stringify({ key: KEY, push: x.takeDirty() }))).records);
+  const q = rep(a, 'spor', 1, 'day', '2026-12-25'); for (const s of [a, b, a]) sync(s); a.at('2026-12-25T20:00'); a.apply({ op: 'set', id: a.log('day:2026-12-25')[0].id, status: 'done' });
+  b.at('2026-12-26T08:00'); eq(page(b, 'day:2026-12-25'), 'spor=failed'); a.at('2026-12-26T09:00'); for (const s of [b, a, b, a]) sync(s);
+  for (const s of [a, b]) { eq(page(s, 'day:2026-12-25'), 'spor=done'); eq(page(s, 'day:2026-12-26'), 'spor=open'); } eq(b.results(q).all.length, 2);
+});
+test('tekrar: mail köprüsü aynı günleri bulur', () => {
+  const g = fakeDrive(KEY), b = mk('2026-12-25T07:00'); rep(b, 'Rapor 15:00', 1, 'day', '2026-12-25'); b.apply({ op: 'mail', on: true }); g.post(JSON.stringify({ key: KEY, push: b.takeDirty() }));
+  g.clock.day = '2026-12-27'; g.clock.time = '08:05'; g.run('postaci'); eq(g.mails[0].subject, 'Bugün: 1 iş'); assert.doesNotMatch(g.mails[0].htmlBody, /gündür/); g.clock.time = '14:40'; g.run('postaci'); eq(g.mails.length, 2);
+  let s = 7; const rnd = n => (s = s * 48271 % 2147483647) % n;
+  for (let i = 0; i < 400; i++) { const d = n => iso(new Date(Date.UTC(2026, 0, 1 + n, 12))), q = { every: 1 + rnd(5), unit: ['day', 'week', 'month'][rnd(3)], days: [rnd(7), rnd(7)], start: d(rnd(400)), until: rnd(3) ? '' : d(500) }, x = d(rnd(900)); eq(g.run(`tekrar_.bind(null, ${JSON.stringify(q)}, '${x}')`), occurs(q, x), JSON.stringify(q) + x); }
+});
+test('tekrar: yazarken anlama', () => { // 2026-12-25 cuma
+  const T = '2026-12-25', f = x => { const p = parseLine(x, T, 'day:' + T); return p.repeat ? `${p.text}|${describe(p.repeat)}|${p.repeat.start}` : 'yok'; };
+  for (const [i, w] of [['her gün ilaç al', 'İlaç al|Her gün|2026-12-25'], ['her pazartesi rapor gönder', 'Rapor gönder|Her hafta Pazartesi|2026-12-28'], ['çiçekleri sula 3 günde bir', 'Çiçekleri sula|3 günde bir|2026-12-25'],
+    ["her ayın 5'i kira öde", 'Kira öde|Her ay, ayın 5. günü|2027-01-05'], ['her salı ve perşembe spor', 'Spor|Her hafta Salı ve Perşembe|2026-12-29'], ['2 haftada bir çarşamba toplantı notu', 'Toplantı notu|2 haftada bir Çarşamba|2026-12-30'],
+    ['3 ayda bir filtre değiştir', 'Filtre değiştir|3 ayda bir, ayın 25. günü|2026-12-25'], ['her hafta içi 09:00 mailleri oku', '09:00 mailleri oku|Her hafta içi|2026-12-25'], ['yılda bir muayene', 'yok'], ['her yıl muayene', 'Muayene|Her yıl 25 Aralık|2026-12-25'],
+    ['her günkü işler', 'yok'], ['her şeyi topla', 'yok'], ['her gün', 'yok'], ['- her gün fikir', 'yok']]) eq(f(i), w, i);
 });
 test('özel ve iş defteri ayrıdır', () => {
   const b = mk('2026-12-22T10:00'); b.space = 'ozel'; const o = add(b, 'ev', 'day:2026-12-22'); b.space = 'is'; add(b, 'poc', 'day:2026-12-22'); const k = b.apply({ op: 'addCollection', text: 'Müşteri' }); const m = add(b, 'madde', 'col:' + k.id);

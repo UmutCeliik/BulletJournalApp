@@ -16,6 +16,8 @@ const TOOLS = [
   T('yorum_guncelle', 'Bir yorumun metnini, bir alt işin durumunu değiştirir.', { id: s('Yorum ya da alt iş kimliği'), durum: en('Yalnızca alt iş için', 'acik', 'bitti'), metin: s('Yeni metin') }, ['id']),
   T('kayit_tasi', 'Açık kaydı başka sayfaya taşır; eskisi taşındı işaretlenir.', { id: s('Kayıt kimliği'), sayfa: s(LOG) }, ['id', 'sayfa']),
   T('koleksiyonlar', 'Koleksiyonları listeler; yeni_ad verilirse önce oluşturur.', { yeni_ad: s('Yeni koleksiyonun adı') }),
+  T('tekrarlar', 'Tekrarlayan işler: kuralı, sıradaki günü, kaç kez yapıldığı ve yapılmadığı günler.', {}, [], 1),
+  T('tekrar_ekle', 'Belirli aralıkla tekrarlayan iş ekler. Günü geçip yapılmayan yapilmadi olarak kaydedilir.', { metin: s('İş'), aralik: { type: 'integer', minimum: 1, description: 'Kaç gün/hafta/ayda bir' }, birim: en('Aralığın birimi', 'gun', 'hafta', 'ay'), gunler: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, description: 'birim hafta ise günler; 0 pazar, 1 pazartesi' }, baslangic: s('YYYY-MM-DD, varsayılan bugün'), bitis: s('YYYY-MM-DD, isteğe bağlı') }, ['metin', 'aralik', 'birim']),
   T('aliskanliklar', 'Alışkanlıklar ve bu ay işaretli günler.', {}, [], 1),
   T('aliskanlik_isaretle', 'Bir alışkanlığı işaretler; yoksa oluşturur.', { ad: s('Alışkanlık'), tarih: s('YYYY-MM-DD, varsayılan bugün'), yapildi: b('Varsayılan true') }, ['ad']),
 ];
@@ -26,7 +28,7 @@ async function bridge(push, rev) {
   if (j.error) throw new Error('Drive köprüsü: ' + j.error);
   return j;
 }
-const TY = { task: 'gorev', event: 'etkinlik', note: 'not' }, ST = { open: 'acik', done: 'bitti', cancelled: 'iptal', migrated: 'tasindi', scheduled: 'planlandi' };
+const TY = { task: 'gorev', event: 'etkinlik', note: 'not' }, ST = { open: 'acik', done: 'bitti', cancelled: 'iptal', migrated: 'tasindi', scheduled: 'planlandi', failed: 'yapilmadi' };
 const back = (m, v) => Object.keys(m).find(k => m[k] === v) || v;
 const at = ms => ms ? `${iso(new Date(ms))} ${pad(new Date(ms).getHours())}:${pad(new Date(ms).getMinutes())}` : undefined;
 async function call(name, a) {
@@ -56,6 +58,8 @@ async function call(name, a) {
     yorum_guncelle: () => { const c = book.need(a.id, 'comment'); if (a.metin) book.apply({ op: 'rename', id: a.id, text: a.metin }); if (a.durum) book.apply({ op: 'sub', id: a.id, status: back(ST, a.durum) }); return view(book.chain(c.entry).pop()); },
     kayit_tasi: () => view(book.apply({ op: 'move', id: a.id, log: page(a.sayfa) })),
     koleksiyonlar: () => { if (a.yeni_ad && !named('collection', a.yeni_ad)) book.apply({ op: 'addCollection', text: a.yeni_ad }); return book.all('collection').map(c => c.text); },
+    tekrarlar: () => book.all('repeat').map(q => { const x = book.results(q); return { ad: q.text, defter: q.book === 'is' ? 'is' : 'ozel', kural: describe(q), durduruldu: q.paused || undefined, siradaki: q.paused ? undefined : upcoming(q, book.today)[0], yapildi: x.done, atlandi: x.skipped, yapilmadi: x.failed, yapilmayan_gunler: x.all.filter(r => r.status === 'failed').slice(-30).map(r => r.log.slice(4)) }; }),
+    tekrar_ekle: () => { const st = a.baslangic || book.today, q = book.apply({ op: 'repeat', text: a.metin, every: a.aralik, unit: { gun: 'day', hafta: 'week', ay: 'month' }[a.birim], days: a.gunler?.length ? a.gunler : [D(st).getDay()], start: st, until: a.bitis }); return { ad: q.text, kural: describe(q), siradaki: upcoming(q, book.today, 3) }; },
     aliskanliklar: () => book.all('habit').map(h => ({ ad: h.text, bu_ay: book.raw('mark').filter(m => m.on && m.id.startsWith(h.id + '|' + book.today.slice(0, 7))).map(m => m.id.split('|')[1]).sort() })),
     aliskanlik_isaretle: () => { const h = named('habit', a.ad) || book.apply({ op: 'addHabit', text: a.ad }), date = a.tarih || book.today; book.apply({ op: 'mark', id: h.id, date, on: a.yapildi !== false }); return { ad: h.text, tarih: date, yapildi: a.yapildi !== false }; },
   }[name];

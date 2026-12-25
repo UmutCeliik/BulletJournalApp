@@ -31,6 +31,37 @@ export function span(ms) {
    type (task|event|note), status (open|done|migrated|scheduled|cancelled), priority,
    log (day:|month:|future:|col:), from, to, root, carry, auto, on, created (giriş anı), closed (bitiş/taşınma anı) */
 
+/* ---- tekrarlayan işler ----
+   Kural: kind 'repeat'; every + unit (day|week|month), start (ilk gün), days (hafta günleri, 0 pazar),
+   until (son gün), since (bu günden önce üretme), paused. Günü gelince rep alanlı bir kayıt olarak sayfaya yazılır;
+   gün bitince hâlâ açıksa status 'failed' olur ve taşınmaz. */
+const dayNo = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
+export function occurs(r, d) {
+  if (d < r.start || (r.until && d > r.until)) return false;
+  const a = dayNo(r.start), n = dayNo(d);
+  if (r.unit === 'day') return (n - a) % r.every === 0;
+  if (r.unit === 'week') return (Math.floor((n + 3) / 7) - Math.floor((a + 3) / 7)) % r.every === 0 && r.days.includes((n + 4) % 7);
+  const [y, m, g] = d.split('-').map(Number), [y0, m0, g0] = r.start.split('-').map(Number);
+  return ((y - y0) * 12 + m - m0) % r.every === 0 && g === Math.min(g0, new Date(Date.UTC(y, m, 0)).getUTCDate()); // 31'i olmayan ayda son gün
+}
+export function upcoming(r, from, n = 1) {
+  const out = []; let d = from > r.start ? from : r.start;
+  for (let i = 0; i < 366 * 12 && out.length < n && !(r.until && d > r.until); i++, d = addD(d, 1)) if (occurs(r, d)) out.push(d);
+  return out;
+}
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+export function describe(r) {
+  const n = r.every;
+  if (r.unit === 'day') return n === 1 ? 'Her gün' : `${n} günde bir`;
+  if (r.unit === 'week') {
+    const g = WEEK.filter(x => r.days.includes(x)), t = g.length === 7 ? 'her gün' : g.join() === '1,2,3,4,5' ? 'hafta içi' : g.join() === '6,0' ? 'hafta sonu' : g.map(x => DAY[x]).join(', ').replace(/, ([^,]*)$/, ' ve $1');
+    if (n === 1 && /^ha/.test(t)) return 'Her ' + t; if (n === 1 && g.length === 7) return 'Her gün';
+    return `${n === 1 ? 'Her hafta' : n + ' haftada bir'} ${t}`;
+  }
+  const g = +r.start.slice(8);
+  return n % 12 === 0 ? `${n === 12 ? 'Her yıl' : n / 12 + ' yılda bir'} ${dayName(r.start)}` : `${n === 1 ? 'Her ay' : n + ' ayda bir'}, ayın ${g}. günü`;
+}
+
 const newer = (a, b) => a.updated !== b.updated ? a.updated > b.updated : canon(a) > canon(b);
 const canon = r => JSON.stringify(Object.keys(r).sort().map(k => [k, r[k]]));
 const rid = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -77,11 +108,30 @@ export class Book {
     }
     Object.assign(r, { status: 'migrated', to: id, closed: at }); this.touch(r, true);
   }
+  /* günü gelen tekrarları yazar, günü geçip yapılmayanları işaretler (defter kapalıyken geçen günler dahil) */
+  repeats() {
+    const today = this.today, mid = d => D(d).setHours(0, 0, 0, 0);
+    for (const q of this.raw('repeat')) {
+      if (q.paused) continue;
+      for (let d = q.since > q.start ? q.since : q.start; d <= today; d = addD(d, 1)) {
+        const id = `${q.id}#${d}`; if (this.db.has(id) || !occurs(q, d)) continue;
+        this.put({ id, kind: 'entry', updated: mid(d), order: mid(d), created: mid(d), text: q.text, type: 'task', status: 'open', priority: !!q.priority, log: 'day:' + d, rep: q.id, auto: true, ...(q.book ? { book: q.book } : {}) });
+      }
+    }
+    for (const r of this.raw('entry')) if (r.rep && r.status === 'open' && r.log.slice(4) < today) { r.status = 'failed'; r.closed = mid(addD(r.log.slice(4), 1)); this.touch(r, true); }
+  }
+  /* bir tekrarın geçmişi: yapılan, yapılmayan, atlanan */
+  results(q) {
+    const all = this.raw('entry').filter(r => r.rep === q.id).sort((a, b) => a.log < b.log ? -1 : 1), n = s => all.filter(r => r.status === s).length;
+    let streak = 0; for (let i = all.length - 1; i >= 0; i--) { if (all[i].status === 'done') streak++; else if (all[i].status === 'failed') break; }
+    return { all, done: n('done'), failed: n('failed'), skipped: n('cancelled'), streak };
+  }
   rollover() {
+    this.repeats();
     if (!this.autoCarry) return;
     const today = this.today, month = today.slice(0, 7);
     for (const r of this.raw('entry')) {
-      if (r.status !== 'open') continue;
+      if (r.status !== 'open' || r.rep) continue;
       const [k, key] = r.log.split(':');
       if (k === 'day' && key < today && r.type === 'task') this.carry(r, 'day:' + today);
       else if (k === 'month' && key < month && r.type === 'task') this.carry(r, 'month:' + month);
@@ -93,6 +143,7 @@ export class Book {
     const shut = new Set();
     for (const r of this.db.values()) if (r.kind === 'entry' && !r.deleted && !r.auto && (r.status === 'done' || r.status === 'cancelled')) shut.add(r.root || r.id);
     for (const r of this.db.values()) if (r.kind === 'entry' && r.auto && !r.deleted && r.status === 'open' && shut.has(r.root || r.id)) { r.deleted = true; this.touch(r, true); }
+    for (const r of this.raw('entry')) { const q = r.rep && this.db.get(r.rep); if (q && (q.book || '') !== (r.book || '')) { r.book = q.book || ''; this.touch(r, true); } }
     // iş taşınırken başka cihazda defteri değiştiyse kopya kaynağını izler
     for (const r of this.raw('entry')) { const f = r.auto && this.db.get(r.from); if (f && (f.book || '') !== (r.book || '')) { r.book = f.book || ''; this.touch(r, true); } }
   }
@@ -137,14 +188,35 @@ export class Book {
   op_move(o, text, now) {
     const r = this.need(o.id, 'entry'); this.checkLog(o.log);
     if (r.deleted || r.status !== 'open') throw new Error('Yalnızca açık kayıtlar taşınabilir');
+    if (r.rep) throw new Error('Tekrarlayan iş başka güne taşınmaz');
     if (r.log === o.log) return r;
     const [k, v] = o.log.split(':');
     const c = this.put({ id: rid(), kind: 'entry', updated: now, order: this.next('entry'), created: createdOf(r), text: r.text, type: r.type, status: 'open', priority: !!r.priority, log: o.log, from: r.id, carry: (r.carry || 0) + 1, ...(r.book ? { book: r.book } : {}) });
     Object.assign(r, { status: k === 'future' || (k === 'month' && v > this.today.slice(0, 7)) ? 'scheduled' : 'migrated', to: c.id, closed: now, auto: false });
     this.touch(r); return c;
   }
-  op_delete(o) { const r = this.need(o.id); r.deleted = true; r.auto = false; this.touch(r); return r; }
-  op_restore(o) { const r = this.need(o.id); r.deleted = false; r.auto = false; this.touch(r); return r; }
+  op_delete(o) { const r = this.need(o.id); r.deleted = true; r.auto = false; this.touch(r); if (r.kind === 'repeat') this.fitToday(r); return r; }
+  op_restore(o) { const r = this.need(o.id); r.deleted = false; r.auto = false; this.touch(r); if (r.kind === 'repeat') { r.since = this.today; this.fitToday(r); } return r; }
+  /* kural ekler ya da değiştirir; değişiklik geçmişi etkilemez */
+  op_repeat(o, text, now) {
+    const old = o.id ? this.need(o.id, 'repeat') : null, day = d => { try { this.checkLog('day:' + d); } catch { throw new Error('Tarihi kontrol et'); } return d; };
+    if (o.paused !== undefined && old) { old.paused = !!o.paused; if (!old.paused) old.since = this.today; this.touch(old); this.fitToday(old); return old; }
+    const v = { text, every: Math.floor(+o.every), unit: o.unit, start: day(o.start), until: o.until ? day(o.until) : '', days: o.unit === 'week' ? [...new Set((o.days || []).map(Number))].filter(d => d >= 0 && d <= 6).sort() : [], priority: !!o.priority };
+    if (!text) throw new Error('Ne tekrarlanacak, yaz');
+    if (!(v.every >= 1 && v.every <= 999)) throw new Error('Aralık 1 ile 999 arasında olmalı');
+    if (!['day', 'week', 'month'].includes(v.unit)) throw new Error('Geçersiz aralık');
+    if (v.unit === 'week' && !v.days.length) throw new Error('En az bir gün seç');
+    if (v.until && v.until < v.start) throw new Error('Bitiş, başlangıçtan önce olamaz');
+    const r = old || this.mine({ id: rid(), kind: 'repeat', updated: now, order: this.next('repeat'), created: now });
+    Object.assign(r, v, { since: this.today }); if (old) this.touch(r); else this.put(r);
+    this.fitToday(r); return r;
+  }
+  /* bugünün dokunulmamış satırını kuralın yeni hâline uydurur */
+  fitToday(q) {
+    const r = this.db.get(`${q.id}#${this.today}`); if (!r || !r.auto || r.status !== 'open') return;
+    const on = !q.deleted && !q.paused && occurs(q, this.today);
+    if (!!r.deleted !== !on || r.text !== q.text || !!r.priority !== !!q.priority) { r.deleted = !on; r.text = q.text; r.priority = !!q.priority; this.touch(r); }
+  }
   op_addCollection(o, text, now) { return this.named('collection', text, now); }
   op_addHabit(o, text, now) { return this.named('habit', text, now); }
   named(kind, text, now) { if (!text) throw new Error('Ad boş olamaz'); return this.put(this.mine({ id: rid(), kind, updated: now, order: this.next(kind), created: now, text })); }
@@ -171,8 +243,9 @@ export class Book {
   /* kaydı tüm geçmişiyle, koleksiyonu içindekilerle, id yoksa defterdeki her şeyi diğer deftere aktarır */
   op_book(o) {
     const to = o.to === 'is' ? 'is' : '', set = r => { if ((r.book || '') !== to) { r.book = to; this.touch(r); } };
-    if (!o.id) { for (const r of this.db.values()) if (/^(entry|collection|habit)$/.test(r.kind) && !!r.book !== !!to) set(r); return { all: true }; }
+    if (!o.id) { for (const r of this.db.values()) if (/^(entry|collection|habit|repeat)$/.test(r.kind) && !!r.book !== !!to) set(r); return { all: true }; }
     const r = this.need(o.id); set(r);
+    if (r.kind === 'repeat') for (const e of this.raw('entry')) if (e.rep === r.id) set(e);
     if (r.kind === 'collection') for (const e of this.raw('entry')) if (e.log === 'col:' + r.id) set(e);
     if (r.kind === 'entry') {
       const c = this.chain(r.id); c.forEach(x => { if (!x.log.startsWith('col:')) set(x); });
@@ -206,14 +279,14 @@ export class Book {
     const mine = this.all('entry').filter(r => r.type === 'task' && (r.log.startsWith('day:' + m) || r.log === 'month:' + m));
     for (const s of mine) {
       const c = this.chain(s.id), r = c[c.length - 1];
-      if (!r || r.deleted || r.status !== 'open' || /^(col|future):/.test(r.log)) continue;
+      if (!r || r.deleted || r.rep || r.status !== 'open' || /^(col|future):/.test(r.log)) continue;
       if (r.log.startsWith('day:') && r.log.slice(4) > this.today && r.log.slice(4, 11) > m) continue;
       open.set(r.id, r);
     }
     const done = mine.filter(r => r.status === 'done'), marks = this.raw('mark').filter(k => k.on && k.id.split('|')[1].startsWith(m)).map(k => k.id.split('|')[0]);
-    const took = done.map(r => closedOf(r) - createdOf(r)).filter((t, i) => t >= 0 && createdOf(done[i])).sort((a, b) => a - b);
+    const took = done.filter(r => !r.rep).map(r => closedOf(r) - createdOf(r)).filter(t => t >= 0).sort((a, b) => a - b);
     return { target: (next > now ? 'future:' : 'month:') + next, open: [...open.values()].sort((a, b) => (b.carry || 0) - (a.carry || 0)), done,
-      dropped: mine.filter(r => r.status === 'cancelled'), median: took.length ? took[took.length >> 1] : null,
+      dropped: mine.filter(r => r.status === 'cancelled'), failed: mine.filter(r => r.status === 'failed'), median: took.length ? took[took.length >> 1] : null,
       habits: this.all('habit').map(h => ({ text: h.text, n: marks.filter(x => x === h.id).length })).filter(h => h.n) };
   }
 }
@@ -247,10 +320,35 @@ export function parseLine(input, today, log, type0 = 'task') {
   tryRe(new RegExp(`${S}(${wd}) günü${E}`), x => nextWd(x[2]));
   // tek başına gün adı yalnızca sonda ya da saatten önceyse tarih sayılır ("pazar alışverişi" değil)
   tryRe(new RegExp(`${S}(${wd})(?=\\s*$|\\s+\\d{1,2}:\\d\\d)`), x => nextWd(x[2]));
+  const rep = readRepeat(low, today, log, S, E, wd);
+  if (rep && type !== 'event' && type !== 'note') {
+    const t = (text.slice(0, rep.cut[0]) + ' ' + text.slice(rep.cut[1])).replace(/\s+/g, ' ').trim();
+    if (t) return { text: t.charAt(0).toLocaleUpperCase('tr') + t.slice(1), type, priority, log, smart: true, literal: plain, repeat: rep.rule };
+  }
   const time = (low.match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?![\d'’])/) || []);
   if (cut) { const t = (text.slice(0, cut[0]) + ' ' + text.slice(cut[1])).replace(/\s+/g, ' ').trim(); if (t) text = t.charAt(0).toLocaleUpperCase('tr') + t.slice(1); else day = null; }
   if (time[0] && !marked) type = 'event';
   const to = day ? 'day:' + day : log, smart = (day && to !== log) || type !== plain.type;
   return smart ? { text, type, priority, log: to, smart: true, literal: plain } : { ...plain, text: day ? text : plain.text };
+}
+/* "her pazartesi", "2 günde bir", "her ayın 5'i", "3 ayda bir" */
+function readRepeat(low, today, log, S, E, wd) {
+  const from = log.startsWith('day:') && log.slice(4) > today ? log.slice(4) : today, idx = w => DAY.findIndex(d => lower(d) === w);
+  const first = f => { let d = from; for (let i = 0; i < 800; i++, d = addD(d, 1)) if (f(d)) return d; return from; };
+  const all = [1, 2, 3, 4, 5, 6, 0], wdOf = d => D(d).getDay(), list = `(?:${wd})(?:(?:\\s*,\\s*|\\s+ve\\s+)(?:${wd}))*`;
+  const wk = (every, days) => ({ every, unit: 'week', days, start: first(d => days.includes(wdOf(d))) });
+  const names = s => [...s.matchAll(new RegExp(wd, 'g'))].map(m => idx(m[0]));
+  const rules = [
+    [`(\\d{1,3}) haftada bir (${list})(?: günü| günleri)?`, x => wk(+x[2], names(x[3]))],
+    [`(?:her )?(\\d{1,3}) (gün|hafta|ay|yıl)(?:de|da) bir`, x => { const n = +x[2]; return n < 1 ? null : x[3] === 'gün' ? { every: n, unit: 'day', days: [], start: from } : x[3] === 'hafta' ? wk(n, [wdOf(from)]) : { every: n * (x[3] === 'yıl' ? 12 : 1), unit: 'month', days: [], start: from }; }],
+    [`(?:her )?hafta içi(?: her gün)?`, x => /her/.test(x[0]) ? wk(1, all.slice(0, 5)) : null],
+    [`her hafta sonu`, () => wk(1, [6, 0])],
+    [`her (?:hafta )?(${list})(?: günü| günleri)?`, x => wk(1, names(x[2]))],
+    [`her ayın (\\d{1,2})(?:[’'][a-zçğıöşü]+)?(?: günü)?`, x => +x[2] >= 1 && +x[2] <= 31 ? { every: 1, unit: 'month', days: [], start: first(d => +d.slice(8) === +x[2]) } : null],
+    [`her gün`, () => ({ every: 1, unit: 'day', days: [], start: from })],
+    [`her hafta`, () => wk(1, [wdOf(from)])], [`her ay`, () => ({ every: 1, unit: 'month', days: [], start: from })], [`her yıl`, () => ({ every: 12, unit: 'month', days: [], start: from })],
+  ];
+  for (const [re, f] of rules) { const x = low.match(new RegExp(S + re + E)), rule = x && f(x); if (rule) return { rule, cut: [x.index + x[1].length, x.index + x[0].length] }; }
+  return null;
 }
 export const timeOf = t => { const m = t.match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/); return m ? +m[1] * 60 + +m[2] : null; };

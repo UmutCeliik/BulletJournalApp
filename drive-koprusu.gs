@@ -89,12 +89,17 @@ function postaci() {
   const m = db['set:mail']; if (!m || !m.on) return;
   const tz = m.tz || Session.getScriptTimeZone(), gun = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd'), s = Utilities.formatDate(new Date(), tz, 'HH:mm').split(':'), dk = +s[0] * 60 + +s[1];
   const tasi = !db['set:autoCarry'] || db['set:autoCarry'].on !== false;
+  // defter bugün açılmadıysa günü gelen tekrarlar henüz yazılmamıştır; dosyayı değiştirmeden listeye ekle
+  list.slice().forEach(function (q) {
+    if (q.kind !== 'repeat' || q.deleted || q.paused || (q.since || q.start) > gun || db[q.id + '#' + gun] || !tekrar_(q, gun)) return;
+    list.push({ id: q.id + '#' + gun, kind: 'entry', text: q.text, type: 'task', status: 'open', priority: q.priority, log: 'day:' + gun, rep: q.id, book: q.book, order: 0 });
+  });
   const uygun = list.filter(function (r) {
     if (r.kind !== 'entry' || r.deleted || r.status !== 'open' || r.type === 'note' || String(r.log).indexOf('day:') !== 0) return false;
     return !(m.books === 'is' && r.book !== 'is' || m.books === 'ozel' && r.book === 'is');
   });
   const acik = uygun.filter(function (r) {
-    const d = r.log.slice(4); return d === gun || (r.type === 'task' && tasi && d < gun);
+    const d = r.log.slice(4); return d === gun || (r.type === 'task' && !r.rep && tasi && d < gun);
   }).sort(function (a, b) { return (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (a.order || 0) - (b.order || 0); });
 
   if (m.lead > 0) {
@@ -143,7 +148,16 @@ function gonder_(konu, html, m) {
   const link = /^https:\/\/[^"'<>\s]+$/.test(m.url || '') ? '<p style="margin-top:26px"><a href="' + m.url + '" style="color:#3152c8">Defteri aç</a></p>' : '';
   MailApp.sendEmail({ to: adres, subject: String(konu).slice(0, 200), name: 'Bullet Journal', htmlBody: '<div style="font:16px/1.5 Arial,sans-serif;color:#1c2140;max-width:560px">' + html + link + '</div>' });
   const lock = LockService.getScriptLock();
-  try { lock.waitLock(25000); esitle_({ push: [{ id: 'set:mailDurum', kind: 'setting', updated: Date.now(), adres: adres, son: Date.now(), surum: 2 }] }); } finally { lock.releaseLock(); }
+  try { lock.waitLock(25000); esitle_({ push: [{ id: 'set:mailDurum', kind: 'setting', updated: Date.now(), adres: adres, son: Date.now(), surum: 3 }] }); } finally { lock.releaseLock(); }
+}
+// core.js içindeki occurs ile aynı kural
+function tekrar_(r, d) {
+  if (d < r.start || (r.until && d > r.until)) return false;
+  const a = gunNo_(r.start), n = gunNo_(d);
+  if (r.unit === 'day') return (n - a) % r.every === 0;
+  if (r.unit === 'week') return (Math.floor((n + 3) / 7) - Math.floor((a + 3) / 7)) % r.every === 0 && r.days.indexOf((n + 4) % 7) >= 0;
+  const p = d.split('-').map(Number), s = r.start.split('-').map(Number);
+  return ((p[0] - s[0]) * 12 + p[1] - s[1]) % r.every === 0 && p[2] === Math.min(s[2], new Date(Date.UTC(p[0], p[1], 0)).getUTCDate());
 }
 function gunNo_(g) { const p = g.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]) / 864e5; }
 function fark_(a, b) { return gunNo_(b) - gunNo_(a); }
