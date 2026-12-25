@@ -4,6 +4,7 @@ const C = 'defter-3', FILES = ['./', 'style.css', 'app.js', 'core.js', 'store.js
   ...['bricolage-grotesque', 'hanken-grotesk'].flatMap(f => ['latin', 'latin-ext'].map(s => `yazi/${f}-${s}-wght-normal.woff2`))];
 addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('defter-') && x !== C).map(x => caches.delete(x)))).then(() => clients.claim())));
+addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil(clients.matchAll({ type: 'window' }).then(l => l[0] ? l[0].focus() : clients.openWindow('./'))); });
 addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;

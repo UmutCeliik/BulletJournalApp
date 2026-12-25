@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { Book, iso, parseLine, occurs, upcoming, describe, createdOf, closedOf, span } from '../core.js';
+import { Book, iso, parseLine, tagsOf, occurs, upcoming, describe, createdOf, closedOf, span } from '../core.js';
 import { build } from '../araclar/mcp-birlestir.mjs';
 import { fakeDrive } from './sahte-drive.mjs';
 const eq = assert.equal, KEY = 'k'.repeat(40);
@@ -103,6 +103,48 @@ test('tekrar: yazarken anlama', () => { // 2026-12-25 cuma
     ["her ayın 5'i kira öde", 'Kira öde|Her ay, ayın 5. günü|2027-01-05'], ['her salı ve perşembe spor', 'Spor|Her hafta Salı ve Perşembe|2026-12-29'], ['2 haftada bir çarşamba toplantı notu', 'Toplantı notu|2 haftada bir Çarşamba|2026-12-30'],
     ['3 ayda bir filtre değiştir', 'Filtre değiştir|3 ayda bir, ayın 25. günü|2026-12-25'], ['her hafta içi 09:00 mailleri oku', '09:00 mailleri oku|Her hafta içi|2026-12-25'], ['yılda bir muayene', 'yok'], ['her yıl muayene', 'Muayene|Her yıl 25 Aralık|2026-12-25'],
     ['her günkü işler', 'yok'], ['her şeyi topla', 'yok'], ['her gün', 'yok'], ['- her gün fikir', 'yok']]) eq(f(i), w, i);
+});
+test('beklemede: listeden çıkar, günü gelince döner', () => {
+  const b = mk('2026-12-22T10:00'), a = add(b, 'onay', 'day:2026-12-22'), z = add(b, 'süresiz', 'day:2026-12-22'); b.apply({ op: 'due', id: a.id, date: '2026-12-30' });
+  b.apply({ op: 'wait', id: a.id, text: 'güvenlik ekibi', until: '2026-12-25' }); b.apply({ op: 'wait', id: z.id, text: '' }); eq(b.comments(a)[0].text, 'Beklemeye alındı: güvenlik ekibi');
+  b.at('2026-12-24T09:00'); eq(page(b, 'day:2026-12-24'), ''); eq(a.status, 'open'); b.apply({ op: 'autoCarry', on: false });
+  b.at('2026-12-27T09:00'); const c = b.log('day:2026-12-27')[0]; assert.deepEqual([c.text, c.back, c.due, !!c.wait, a.status], ['onay', 'güvenlik ekibi', '2026-12-30', false, 'migrated']); eq(b.log('day:2026-12-27').length, 1);
+  const r = b.apply({ op: 'resume', id: z.id }); eq(r.log, 'day:2026-12-27'); eq(r.back, 'cevap bekleniyor'); assert.throws(() => b.apply({ op: 'wait', id: r.id, text: 'x', until: '2026-12-27' }));
+  b.apply({ op: 'wait', id: r.id, text: 'x' }); b.apply({ op: 'set', id: r.id, status: 'done' }); eq(r.wait, '');
+});
+test('beklemede: eski cihaz işi geri getirmez', () => {
+  const g = fakeDrive(KEY), a = mk('2026-12-22T10:00'), b = mk('2026-12-22T10:00'), sync = x => x.merge(JSON.parse(g.post(JSON.stringify({ key: KEY, push: x.takeDirty() }))).records);
+  const r = add(a, 'x', 'day:2026-12-22'); for (const s of [a, b]) sync(s); a.at('2026-12-22T20:00'); a.apply({ op: 'wait', id: r.id, text: 'cevap', until: '2026-12-25' });
+  b.at('2026-12-23T08:00'); a.at('2026-12-23T09:00'); for (const s of [b, a, b, a]) sync(s); for (const s of [a, b]) { eq(page(s, 'day:2026-12-23'), ''); eq(s.get(r.id).wait, 'cevap'); }
+  a.at('2026-12-25T09:00'); b.at('2026-12-25T09:00'); for (const s of [a, b, a, b]) sync(s); for (const s of [a, b]) eq(page(s, 'day:2026-12-25'), 'x=open');
+});
+test('günün 3 işi ve odak', () => {
+  const b = mk('2026-12-22T10:00'), l = 'day:2026-12-22', x = ['a', 'b', 'c', 'd'].map(t => add(b, t, l)); for (const i of [0, 1, 2]) b.apply({ op: 'top', id: x[i].id, on: true });
+  assert.throws(() => b.apply({ op: 'top', id: x[3].id, on: true }), /dolu/); b.apply({ op: 'top', id: x[0].id, on: false }); b.apply({ op: 'top', id: add(b, 'ay', 'month:2026-12').id, on: true }); eq(b.tops('2026-12-22').length, 3); eq(page(b, l).split(',').length, 5);
+  b.apply({ op: 'focus', id: x[1].id, mins: 25 }); b.at('2026-12-22T10:10'); b.apply({ op: 'focus', id: x[2].id, mins: 50 }); eq(b.focusMs(b.sessions(x[1])), 6e5); // yenisi eskisini durdurur
+  b.at('2026-12-22T10:10:30'); b.apply({ op: 'unfocus' }); eq(b.sessions(x[2]).length, 0); // dakikadan kısa sayılmaz
+  b.apply({ op: 'focus', id: x[2].id, mins: 50 }); b.at('2026-12-22T15:00'); eq(b.running(), undefined); eq(b.focusMs(b.sessions(x[2])), 50 * 6e4); // bilgisayar kapalı kalsa da süresinde biter
+  b.apply({ op: 'focus', id: x[2].id, mins: 50 }); b.at('2026-12-22T15:20'); b.apply({ op: 'set', id: x[2].id, status: 'done' }); eq(b.focusMs(b.sessions(x[2])), 70 * 6e4);
+  b.at('2026-12-23T09:00'); eq(b.tops('2026-12-23').length, 0); eq(b.focusMs(b.sessions(b.log('day:2026-12-23').find(r => r.text === 'b'))), 6e5); eq(b.focusMs(b.focusIn(new Date('2026-12-22T00:00').getTime(), new Date('2026-12-23T00:00').getTime())), 80 * 6e4);
+});
+test('hafta ve etiketler', () => {
+  const b = mk('2026-12-22T10:00'), a = add(b, 'Kurulum #Vitrin', 'day:2026-12-22'), c = add(b, 'erişim', 'day:2026-12-22'); add(b, 'Sunum 10:00', 'day:2026-12-29', 'event'); b.apply({ op: 'comment', id: c.id, text: 'bkz #vitrin-poc ve #VITRIN' });
+  b.apply({ op: 'wait', id: add(b, 'w', 'day:2026-12-22').id, text: 'Ali' }); b.apply({ op: 'set', id: a.id, status: 'done' }); b.at('2026-12-25T10:00'); const w = b.week('2026-12-21');
+  assert.deepEqual([w.done.length, w.open.map(r => r.text), w.wait.length, w.next.length], [1, ['erişim'], 1, 1]); eq(b.week('2026-12-14').done.length, 0);
+  const t = b.tags(); assert.deepEqual([...t.keys()].sort(), ['vitrin', 'vitrin-poc']); eq(t.get('vitrin').items.size, 2); assert.deepEqual(tagsOf('#1 a#b (#iş) #2026-plan'), ['iş', '2026-plan']);
+});
+test('son tarih anlama', () => { // 2026-12-22 salı
+  const T = '2026-12-22', L = 'day:' + T;
+  for (const [i, w] of [['raporu cumaya kadar bitir', 'Raporu bitir|2026-12-25|2026-12-22'], ['15 ocağa kadar vergi', 'Vergi|2027-01-15|2026-12-22'], ["5 ocak'a kadar form", 'Form|2027-01-05|2026-12-22'], ['yarın başla ay sonuna kadar taslak', 'Başla taslak|2026-12-31|2026-12-23'],
+    ["ayın 5'ine kadar kira", 'Kira|2027-01-05|2026-12-22'], ['30.12’ye kadar teklif', 'Teklif|2026-12-30|2026-12-22'], ['pazartesi gününe kadar oku', 'Oku|2026-12-28|2026-12-22'], ['hafta sonuna kadar temizlik', 'Temizlik|2026-12-27|2026-12-22'],
+    ['sonuna kadar izle', 'sonuna kadar izle|undefined|2026-12-22'], ['cumaya kadar', 'cumaya kadar|undefined|2026-12-22'], ["17:00'ye kadar bitir", "17:00'ye kadar bitir|undefined|2026-12-22"]]) { const p = parseLine(i, T, L); eq(`${p.text}|${p.due}|${p.log.slice(4)}`, w, i); }
+});
+test('mail: akşam uyarısı, bekleyen ve son tarih', () => {
+  const g = fakeDrive(KEY), b = mk('2026-12-22T07:00'), l = 'day:2026-12-22'; rep(b, 'spor', 1, 'day', '2026-12-22'); const a = add(b, 'önemli', l); add(b, 'sıradan', l); b.apply({ op: 'top', id: a.id, on: true });
+  b.apply({ op: 'wait', id: add(b, 'bekleyen', l).id, text: 'x', until: '2026-12-24' }); const d = add(b, 'teklif', 'month:2026-12'); b.apply({ op: 'due', id: d.id, date: '2026-12-23' }); b.apply({ op: 'mail', on: true });
+  const sync = () => g.post(JSON.stringify({ key: KEY, push: b.takeDirty() })); sync(); g.clock.time = '08:05'; g.run('postaci'); assert.match(g.mails[0].htmlBody, /teklif.*son gün yarın/); assert.doesNotMatch(g.mails[0].htmlBody, /bekleyen/); eq(g.mails[0].subject, 'Bugün: 3 iş');
+  g.clock.time = '19:50'; g.run('postaci'); eq(g.mails.length, 1); g.clock.time = '20:00'; g.run('postaci'); g.run('postaci'); eq(g.mails.length, 2); eq(g.mails[1].subject, 'Akşam: 2 iş hâlâ açık'); assert.doesNotMatch(g.mails[1].htmlBody, /sıradan/);
+  g.clock.day = '2026-12-24'; g.clock.time = '08:00'; g.run('postaci'); assert.match(g.mails[2].htmlBody, /bekleyen/); b.apply({ op: 'mail', evening: -1 }); sync(); g.clock.time = '20:10'; g.run('postaci'); eq(g.mails.length, 3);
 });
 test('özel ve iş defteri ayrıdır', () => {
   const b = mk('2026-12-22T10:00'); b.space = 'ozel'; const o = add(b, 'ev', 'day:2026-12-22'); b.space = 'is'; add(b, 'poc', 'day:2026-12-22'); const k = b.apply({ op: 'addCollection', text: 'Müşteri' }); const m = add(b, 'madde', 'col:' + k.id);

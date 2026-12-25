@@ -5,12 +5,15 @@ Chrome'da çalışan kişisel defter. Bilgisayarda ve telefonda açılır, inter
 - **Günün izi:** soldaki her işin yazıldığı andan bittiği ana çizgisi, sağ sayfada aynı satırda durur
 - **Zaman kaydı:** her iş için giriş, taşınma ve bitiş anı; "Geçmişi göster" ile tüm yolculuğu
 - **Tekrarlayan işler:** gün, hafta veya ay aralığıyla; günü geçip yapılmayan "yapılmadı" olarak kayda geçer, taşınmaz
+- **Günün 3 işi, Beklemede, Son tarih, Etiketler (#konu)**
+- **Odak sayacı:** işe harcanan gerçek süre kaydedilir
+- **Haftalık özet** ve kopyalanabilir rapor
 - **İki defter:** Özel ve İş; kayıtlar ayrı durur, biri diğerine aktarılabilir
 - **Yorumlar:** iş kapanana kadar altına tarihli yorum yazılır, iş taşınınca yorumlar da gider; yorum yerine kapatılabilir alt iş de yazılabilir
 - **Yazarken anlar:** "yarın 14:00 diş hekimi" yarının etkinliği olur
 - **Otomatik taşıma:** bitmeyen iş ertesi gün bugüne, bitmeyen aylık iş yeni aya geçer
 - Aylık sayfa, gelecek planı, alışkanlıklar, koleksiyonlar, ay sonu değerlendirmesi, PDF, siyah kâğıt
-- **Mail:** sabah özeti, etkinliklere 3, 2 ve 1 gün kala haber, saatli kayıtlar için hatırlatma; yalnızca kendi adresine
+- **Mail:** sabah özeti, etkinliklere 3, 2 ve 1 gün kala haber, saatli kayıtlar için hatırlatma, akşam uyarısı; yalnızca kendi adresine
 - **Google Drive** eşitlemesi, 30 günlük yedek ve **Claude Code** bağlantısı
 
 ## Yayınlama

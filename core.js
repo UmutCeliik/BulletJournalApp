@@ -16,6 +16,12 @@ const EPOCH = 1e12; // eski sürümde sıra numarası aynı zamanda giriş anıy
 export const createdOf = r => r.created || (r.order > EPOCH ? r.order : 0);
 export const closedOf = r => r.closed || (r.status && r.status !== 'open' && r.updated > EPOCH ? r.updated : 0);
 
+/* etiketler: metindeki #kelime; büyük/küçük ve ı/i farkı gözetilmez */
+const TAG = /(^|[\s(])#([\p{L}\p{N}_-]*\p{L}[\p{L}\p{N}_-]*)/gu;
+export const tagKey = t => lower(t).replace(/ı/g, 'i');
+export const tagsOf = t => [...String(t).matchAll(TAG)].map(m => m[2]);
+export const tagSplit = t => { const out = []; let i = 0; for (const m of t.matchAll(TAG)) { const s = m.index + m[1].length; out.push([t.slice(i, s)], [t.slice(s, s + 1 + m[2].length), m[2]]); i = s + 1 + m[2].length; } out.push([t.slice(i)]); return out; };
+
 export function span(ms) {
   const m = Math.max(0, Math.round(ms / 60000));
   if (m < 1) return '1 dk’dan kısa';
@@ -27,6 +33,8 @@ export function span(ms) {
 /* Yorum: kind comment, entry = işin ilk kaydının kimliği; iş taşınsa da yorumlar onunla kalır.
    type 'task' olan yorum alt iştir; status ve closed taşır.
    Defter: book 'is' ise iş defteri, yoksa özel defter. Yorum ve işaretler bağlı oldukları kaydın defterindedir.
+   Bekleyen iş: wait (neyi bekliyor), waitUntil (geri döneceği gün), waitSince; back dönünce gösterilen not.
+   due son tarih, top hangi günün 3 işinden biri olduğu. kind focus: odak oturumu (entry, start, mins, end).
    Kayıt alanları: id, kind (entry|comment|collection|habit|mark|setting), updated, deleted, order, text,
    type (task|event|note), status (open|done|migrated|scheduled|cancelled), priority,
    log (day:|month:|future:|col:), from, to, root, carry, auto, on, created (giriş anı), closed (bitiş/taşınma anı) */
@@ -67,18 +75,23 @@ const canon = r => JSON.stringify(Object.keys(r).sort().map(k => [k, r[k]]));
 const rid = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
 
 export class Book {
-  constructor(records = [], now = Date.now) { this.now = now; this.db = new Map(records.map(r => [r.id, r])); this.dirty = new Set(); this.space = null; /* ozel | is | null: ikisi birden */ }
+  constructor(records = [], now = Date.now) { this.now = now; this.db = new Map(records.map(r => [r.id, r])); this.dirty = new Set(); this.cache = new Map(); this.space = null; /* ozel | is | null: ikisi birden */ }
   get today() { return iso(new Date(this.now())); }
   get(id) { return this.db.get(id); }
   all(kind) { return this.raw(kind).filter(r => !this.space || (r.book === 'is') === (this.space === 'is')); }
+  /* sonuç, bir sonraki değişikliğe kadar saklanır; dönen dizi değiştirilmemeli */
   raw(kind) {
+    if (!this.cache.has(kind)) this.cache.set(kind, this.scan(kind));
+    return this.cache.get(kind);
+  }
+  scan(kind) {
     return [...this.db.values()].filter(r => r.kind === kind && !r.deleted)
       .sort((a, b) => (a.order || 0) - (b.order || 0) || (a.id < b.id ? -1 : 1));
   }
   log(l) { return this.all('entry').filter(r => r.log === l); }
   mine(r) { if (this.space === 'is') r.book = 'is'; return r; }
-  put(r) { this.db.set(r.id, r); this.dirty.add(r.id); return r; }
-  touch(r, sys) { r.updated = sys ? r.updated + 1 : Math.max(this.now(), r.updated + 1); this.dirty.add(r.id); }
+  put(r) { this.cache.clear(); this.db.set(r.id, r); this.dirty.add(r.id); return r; }
+  touch(r, sys) { this.cache.clear(); r.updated = sys ? r.updated + 1 : Math.max(this.now(), r.updated + 1); this.dirty.add(r.id); }
   takeDirty() { const d = [...this.dirty].map(id => this.db.get(id)); this.dirty.clear(); return d; }
   get autoCarry() { return this.db.get('set:autoCarry')?.on !== false; }
 
@@ -88,7 +101,7 @@ export class Book {
     for (const r of list) {
       if (!r || !r.id || !r.kind) continue;
       const old = this.db.get(r.id);
-      if (!old || newer(r, old)) { this.db.set(r.id, { ...r }); this.dirty.add(r.id); n++; }
+      if (!old || newer(r, old)) { this.db.set(r.id, { ...r }); this.cache.clear(); this.dirty.add(r.id); n++; }
     }
     if (n) this.settle();
     return n;
@@ -102,7 +115,7 @@ export class Book {
     if (id === r.id) return;
     const at = D(key).setHours(0, 0, 0, 0), c = this.db.get(id);
     if (!c) this.put({ id, kind: 'entry', updated: at, order: r.order, created: createdOf(r), text: r.text, type: r.type, status: 'open',
-      priority: !!r.priority, log, from: r.id, root: r.root || r.id, carry: (r.carry || 0) + 1, auto: true, ...(r.book ? { book: r.book } : {}) });
+      priority: !!r.priority, log, from: r.id, root: r.root || r.id, carry: (r.carry || 0) + 1, auto: true, ...this.keep(r), ...(r.back ? { back: r.back } : {}) });
     else if (c.deleted || c.status === 'done' || c.status === 'cancelled') {
       Object.assign(c, { deleted: false, status: 'open', closed: 0, text: r.text, auto: false }); this.touch(c);
     }
@@ -126,12 +139,19 @@ export class Book {
     let streak = 0; for (let i = all.length - 1; i >= 0; i--) { if (all[i].status === 'done') streak++; else if (all[i].status === 'failed') break; }
     return { all, done: n('done'), failed: n('failed'), skipped: n('cancelled'), streak };
   }
+  keep(r) { return { ...(r.book ? { book: r.book } : {}), ...(r.due ? { due: r.due } : {}) }; }
+  unwait(r) { if (r.wait) Object.assign(r, { wait: '', waitUntil: '', waitSince: 0 }); }
   rollover() {
     this.repeats();
+    for (const f of this.raw('focus')) if (!f.end && this.now() >= f.start + f.mins * 6e4) { f.end = f.start + f.mins * 6e4; this.touch(f, true); }
+    // geri dönüş günü gelen bekleyen iş bugüne yazılır
+    for (const r of this.raw('entry')) if (r.wait && r.status === 'open' && r.waitUntil && r.waitUntil <= this.today) {
+      r.back = r.wait; this.unwait(r); if (r.log === 'day:' + this.today) this.touch(r, true); else this.carry(r, 'day:' + this.today);
+    }
     if (!this.autoCarry) return;
     const today = this.today, month = today.slice(0, 7);
     for (const r of this.raw('entry')) {
-      if (r.status !== 'open' || r.rep) continue;
+      if (r.status !== 'open' || r.rep || r.wait) continue;
       const [k, key] = r.log.split(':');
       if (k === 'day' && key < today && r.type === 'task') this.carry(r, 'day:' + today);
       else if (k === 'month' && key < month && r.type === 'task') this.carry(r, 'month:' + month);
@@ -142,7 +162,7 @@ export class Book {
   reconcile() {
     const shut = new Set();
     for (const r of this.db.values()) if (r.kind === 'entry' && !r.deleted && !r.auto && (r.status === 'done' || r.status === 'cancelled')) shut.add(r.root || r.id);
-    for (const r of this.db.values()) if (r.kind === 'entry' && r.auto && !r.deleted && r.status === 'open' && shut.has(r.root || r.id)) { r.deleted = true; this.touch(r, true); }
+    for (const r of this.db.values()) if (r.kind === 'entry' && r.auto && !r.deleted && r.status === 'open' && (shut.has(r.root || r.id) || this.db.get(r.from)?.wait)) { r.deleted = true; this.touch(r, true); }
     for (const r of this.raw('entry')) { const q = r.rep && this.db.get(r.rep); if (q && (q.book || '') !== (r.book || '')) { r.book = q.book || ''; this.touch(r, true); } }
     // iş taşınırken başka cihazda defteri değiştiyse kopya kaynağını izler
     for (const r of this.raw('entry')) { const f = r.auto && this.db.get(r.from); if (f && (f.book || '') !== (r.book || '')) { r.book = f.book || ''; this.touch(r, true); } }
@@ -169,7 +189,7 @@ export class Book {
     if (!text) throw new Error('Metin boş olamaz');
     if (!['task', 'event', 'note'].includes(o.type || 'task')) throw new Error('Geçersiz tür');
     this.checkLog(o.log);
-    return this.put(this.mine({ id: rid(), kind: 'entry', updated: now, order: this.next('entry'), created: now, text, type: o.type || 'task', status: 'open', priority: !!o.priority, log: o.log }));
+    return this.put(this.mine({ id: rid(), kind: 'entry', updated: now, order: this.next('entry'), created: now, text, type: o.type || 'task', status: 'open', priority: !!o.priority, log: o.log, ...(o.due ? { due: this.day(o.due) } : {}) }));
   }
   op_set(o, text, now) {
     const r = this.need(o.id, 'entry');
@@ -179,6 +199,7 @@ export class Book {
       if (r.status === 'migrated' || r.status === 'scheduled') throw new Error('Bu kayıt taşınmış, yeni sayfasındaki kopyasını değiştir');
       if (r.status !== o.status) { r.closed = o.status === 'open' ? 0 : now; r.created = createdOf(r); }
       r.status = o.status;
+      if (o.status !== 'open') { this.unwait(r); this.stopFocus(this.first(r).id); }
     }
     if (o.text !== undefined) r.text = text;
     if (o.type !== undefined) { if (!['task', 'event', 'note'].includes(o.type)) throw new Error('Geçersiz tür'); r.type = o.type; }
@@ -190,10 +211,71 @@ export class Book {
     if (r.deleted || r.status !== 'open') throw new Error('Yalnızca açık kayıtlar taşınabilir');
     if (r.rep) throw new Error('Tekrarlayan iş başka güne taşınmaz');
     if (r.log === o.log) return r;
-    const [k, v] = o.log.split(':');
-    const c = this.put({ id: rid(), kind: 'entry', updated: now, order: this.next('entry'), created: createdOf(r), text: r.text, type: r.type, status: 'open', priority: !!r.priority, log: o.log, from: r.id, carry: (r.carry || 0) + 1, ...(r.book ? { book: r.book } : {}) });
+    const [k, v] = o.log.split(':'); this.unwait(r);
+    const c = this.put({ id: rid(), kind: 'entry', updated: now, order: this.next('entry'), created: createdOf(r), text: r.text, type: r.type, status: 'open', priority: !!r.priority, log: o.log, from: r.id, carry: (r.carry || 0) + 1, ...this.keep(r) });
     Object.assign(r, { status: k === 'future' || (k === 'month' && v > this.today.slice(0, 7)) ? 'scheduled' : 'migrated', to: c.id, closed: now, auto: false });
     this.touch(r); return c;
+  }
+  day(d) { try { this.checkLog('day:' + d); } catch { throw new Error('Tarihi kontrol et'); } return d; }
+  task(id) { const r = this.need(id, 'entry'); if (r.type !== 'task' || r.deleted || r.status !== 'open') throw new Error('Yalnızca açık işlerde olur'); return r; }
+  op_wait(o, text, now) {
+    const r = this.task(o.id); if (r.rep) throw new Error('Tekrarlayan iş beklemeye alınmaz');
+    if (o.until && this.day(o.until) <= this.today) throw new Error('Geri dönüş günü bugünden sonra olmalı');
+    this.op_comment({ id: r.id }, 'Beklemeye alındı: ' + (text || 'cevap bekleniyor'), now);
+    Object.assign(r, { wait: text || 'cevap bekleniyor', waitUntil: o.until || '', waitSince: now, back: '', top: '', auto: false });
+    this.stopFocus(this.first(r).id); this.touch(r); return r;
+  }
+  op_resume(o, text, now) {
+    const r = this.task(o.id), back = r.wait; if (!back) return r;
+    this.unwait(r); r.auto = false; this.touch(r);
+    const c = r.log === 'day:' + this.today ? r : this.op_move({ id: r.id, log: 'day:' + this.today }, '', now);
+    c.back = back; this.touch(c); return c;
+  }
+  op_due(o) { const r = this.task(o.id); if (r.rep) throw new Error('Tekrarlayan işin son tarihi kendi günüdür'); r.due = o.date ? this.day(o.date) : ''; r.auto = false; this.touch(r); return r; }
+  tops(d, book) { return this.raw('entry').filter(r => r.top === d && r.log === 'day:' + d && r.status !== 'migrated' && r.status !== 'scheduled' && (r.book === 'is') === (book === 'is')); }
+  op_top(o, text, now) {
+    let r = this.need(o.id, 'entry'); if (!o.on) { r.top = ''; this.touch(r); return r; }
+    r = this.task(o.id); if (r.top === this.today && r.log === 'day:' + this.today) return r;
+    if (this.tops(this.today, r.book).length >= 3) throw new Error('Günün 3 işi dolu, önce birini çıkar');
+    if (r.wait) r = this.op_resume({ id: r.id }, '', now);
+    if (r.log !== 'day:' + this.today) r = this.op_move({ id: r.id, log: 'day:' + this.today }, '', now);
+    r.top = this.today; r.auto = false; this.touch(r); return r;
+  }
+  /* odak oturumu: aynı anda tek oturum; süresi dolunca kendiliğinden biter */
+  running() { return this.raw('focus').find(f => !f.end); }
+  stopFocus(entry) {
+    for (const f of this.raw('focus').filter(f => !f.end && (!entry || f.entry === entry))) {
+      f.end = Math.min(this.now(), f.start + f.mins * 6e4); if (f.end - f.start < 6e4) f.deleted = true; this.touch(f);
+    }
+  }
+  op_focus(o, text, now) {
+    const r = this.task(o.id), mins = Math.floor(+o.mins); if (!(mins >= 1 && mins <= 240)) throw new Error('Süre 1 ile 240 dakika arasında olmalı');
+    this.stopFocus(); return this.put({ id: rid(), kind: 'focus', updated: now, entry: this.first(r).id, start: now, mins, end: 0 });
+  }
+  op_unfocus() { this.stopFocus(); return { ok: true }; }
+  sessions(r) { const root = this.first(r).id; return this.raw('focus').filter(f => f.entry === root); }
+  focusMs(list) { return list.reduce((t, f) => t + ((f.end || Math.min(this.now(), f.start + f.mins * 6e4)) - f.start), 0); }
+  /* bu defterde verilen aralıkta başlayan oturumlar */
+  focusIn(a, b) { return this.raw('focus').filter(f => f.start >= a && f.start < b && (!this.space || (this.db.get(f.entry)?.book === 'is') === (this.space === 'is'))); }
+  /* pazartesiyle başlayan haftanın özeti */
+  week(mon) {
+    const a = D(mon).setHours(0, 0, 0, 0), end = addD(mon, 7), b = D(end).setHours(0, 0, 0, 0), t = this.today, now = t >= mon && t < end;
+    const tasks = this.all('entry').filter(r => r.type === 'task'), open = tasks.filter(r => r.status === 'open' && !r.rep);
+    return { now, from: mon, to: addD(mon, 6), done: tasks.filter(r => r.status === 'done' && closedOf(r) >= a && closedOf(r) < b).sort((x, y) => closedOf(x) - closedOf(y)),
+      failed: tasks.filter(r => r.status === 'failed' && r.log.slice(4) >= mon && r.log.slice(4) < end), focus: this.focusMs(this.focusIn(a, b)),
+      open: now ? open.filter(r => !r.wait && r.log.startsWith('day:') && r.log.slice(4) <= t).sort((x, y) => (y.carry || 0) - (x.carry || 0)) : [], wait: now ? open.filter(r => r.wait) : [],
+      next: this.all('entry').filter(r => r.status === 'open' && !r.wait && ((r.type === 'event' && r.log >= 'day:' + end && r.log < 'day:' + addD(end, 7)) || (r.type === 'task' && r.due >= end && r.due < addD(end, 7)))).sort((x, y) => (x.due || x.log.slice(4)) < (y.due || y.log.slice(4)) ? -1 : 1) };
+  }
+  /* etiket → kayıtlar; yorumlardaki etiket de işi bulur */
+  tags() {
+    const last = new Map(), out = new Map(), add = (t, r) => { const k = tagKey(t); if (!out.has(k)) out.set(k, { name: t, items: new Set() }); out.get(k).items.add(r); };
+    for (const r of this.all('entry')) {
+      if (r.status === 'migrated' || r.status === 'scheduled') continue;
+      if (r.log.startsWith('col:') && (!this.db.get(r.log.slice(4)) || this.db.get(r.log.slice(4)).deleted)) continue;
+      last.set(this.first(r).id, r); tagsOf(r.text).forEach(t => add(t, r));
+    }
+    for (const c of this.raw('comment')) if (last.has(c.entry)) tagsOf(c.text).forEach(t => add(t, last.get(c.entry)));
+    return out;
   }
   op_delete(o) { const r = this.need(o.id); r.deleted = true; r.auto = false; this.touch(r); if (r.kind === 'repeat') this.fitToday(r); return r; }
   op_restore(o) { const r = this.need(o.id); r.deleted = false; r.auto = false; this.touch(r); if (r.kind === 'repeat') { r.since = this.today; this.fitToday(r); } return r; }
@@ -259,8 +341,8 @@ export class Book {
     r.on = !!o.on; this.put(r); this.touch(r); return r;
   }
   op_mail(o) {
-    const id = 'set:mail', r = this.db.get(id) || { id, kind: 'setting', updated: 0, on: false, hour: 8, lead: 30, days: 3, books: 'ikisi' };
-    for (const k of ['on', 'hour', 'lead', 'days', 'books', 'tz', 'url']) if (o[k] !== undefined) r[k] = o[k];
+    const id = 'set:mail', r = this.db.get(id) || { id, kind: 'setting', updated: 0, on: false, hour: 8, lead: 30, days: 3, evening: 20, books: 'ikisi' };
+    for (const k of ['on', 'hour', 'lead', 'days', 'evening', 'books', 'tz', 'url']) if (o[k] !== undefined) r[k] = o[k];
     this.put(r); this.touch(r); return r;
   }
   op_autoCarry(o) { const id = 'set:autoCarry', r = this.db.get(id) || { id, kind: 'setting', updated: 0 }; r.on = !!o.on; this.put(r); this.touch(r); return r; }
@@ -279,7 +361,7 @@ export class Book {
     const mine = this.all('entry').filter(r => r.type === 'task' && (r.log.startsWith('day:' + m) || r.log === 'month:' + m));
     for (const s of mine) {
       const c = this.chain(s.id), r = c[c.length - 1];
-      if (!r || r.deleted || r.rep || r.status !== 'open' || /^(col|future):/.test(r.log)) continue;
+      if (!r || r.deleted || r.rep || r.wait || r.status !== 'open' || /^(col|future):/.test(r.log)) continue;
       if (r.log.startsWith('day:') && r.log.slice(4) > this.today && r.log.slice(4, 11) > m) continue;
       open.set(r.id, r);
     }
@@ -301,6 +383,8 @@ export function parseLine(input, today, log, type0 = 'task') {
   }
   const plain = { text, type, priority, log, smart: false };
   if (log.startsWith('col:')) return plain;
+  const dl = type === 'task' ? readDue(lower(text), today) : null, due = dl ? dl.due : '';
+  if (dl) text = (text.slice(0, dl.cut[0]) + ' ' + text.slice(dl.cut[1])).replace(/\s+/g, ' ').trim();
   const low = lower(text); let day = null, cut = null;
   const tryRe = (re, f) => {
     if (day) return; const x = low.match(re); if (!x) return;
@@ -320,16 +404,35 @@ export function parseLine(input, today, log, type0 = 'task') {
   tryRe(new RegExp(`${S}(${wd}) günü${E}`), x => nextWd(x[2]));
   // tek başına gün adı yalnızca sonda ya da saatten önceyse tarih sayılır ("pazar alışverişi" değil)
   tryRe(new RegExp(`${S}(${wd})(?=\\s*$|\\s+\\d{1,2}:\\d\\d)`), x => nextWd(x[2]));
-  const rep = readRepeat(low, today, log, S, E, wd);
+  const rep = !due && readRepeat(low, today, log, S, E, wd);
   if (rep && type !== 'event' && type !== 'note') {
     const t = (text.slice(0, rep.cut[0]) + ' ' + text.slice(rep.cut[1])).replace(/\s+/g, ' ').trim();
     if (t) return { text: t.charAt(0).toLocaleUpperCase('tr') + t.slice(1), type, priority, log, smart: true, literal: plain, repeat: rep.rule };
   }
   const time = (low.match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?![\d'’])/) || []);
   if (cut) { const t = (text.slice(0, cut[0]) + ' ' + text.slice(cut[1])).replace(/\s+/g, ' ').trim(); if (t) text = t.charAt(0).toLocaleUpperCase('tr') + t.slice(1); else day = null; }
-  if (time[0] && !marked) type = 'event';
-  const to = day ? 'day:' + day : log, smart = (day && to !== log) || type !== plain.type;
-  return smart ? { text, type, priority, log: to, smart: true, literal: plain } : { ...plain, text: day ? text : plain.text };
+  if (time[0] && !marked && !due) type = 'event';
+  if (due) text = text.charAt(0).toLocaleUpperCase('tr') + text.slice(1);
+  const to = day ? 'day:' + day : log, smart = !!due || (day && to !== log) || type !== plain.type;
+  return smart ? { text, type, priority, log: to, smart: true, literal: plain, ...(due ? { due } : {}) } : { ...plain, text: day ? text : plain.text };
+}
+/* "cumaya kadar", "25 aralığa kadar", "ay sonuna kadar" → son tarih */
+function readDue(low, today) {
+  const S = `(^|[^${TOK}])`, wd = ['pazara', 'pazartesiye', 'salıya', 'çarşambaya', 'perşembeye', 'cumaya', 'cumartesiye'], md = ['ocağa', 'şubata', 'marta', 'nisana', 'mayısa', 'hazirana', 'temmuza', 'ağustosa', 'eylüle', 'ekime', 'kasıma', 'aralığa'];
+  const ok = (y, m, d) => { const s = `${y}-${pad(m)}-${pad(d)}`; return m >= 1 && m <= 12 && d >= 1 && iso(D(s)) === s ? s : null; }, near = (m, d) => { const y = +today.slice(0, 4), s = ok(y, m, d); return s && s >= today ? s : ok(y + 1, m, d); };
+  const next = i => addD(today, (i - D(today).getDay() + 7) % 7 || 7), last = m => addD(addM(m, 1) + '-01', -1);
+  const rules = [
+    [`(bugüne|yarına|haftaya|hafta sonuna|ay sonuna)`, x => ({ bugüne: today, yarına: addD(today, 1), haftaya: addD(today, 7), 'hafta sonuna': addD(today, (7 - D(today).getDay()) % 7), 'ay sonuna': last(today.slice(0, 7)) })[x[2]]],
+    [`(${wd.join('|')})`, x => next(wd.indexOf(x[2]))], [`(${DAY.map(lower).sort((a, b) => b.length - a.length).join('|')}) gününe`, x => next(DAY.findIndex(d => lower(d) === x[2]))],
+    [`(\\d{1,2}) (${md.join('|')})`, x => near(md.indexOf(x[3]) + 1, +x[2])], [`(\\d{1,2}) (${MON.map(lower).join('|')})[’'][a-zçğıöşü]+`, x => near(MON.findIndex(m => lower(m) === x[3]) + 1, +x[2])],
+    [`(\\d{1,2})\\.(\\d{2})(?:\\.(20\\d\\d))?(?:[’'][a-zçğıöşü]+)?`, x => x[4] ? ok(+x[4], +x[3], +x[2]) : near(+x[3], +x[2])],
+    [`ayın (\\d{1,2})[’'][a-zçğıöşü]+`, x => { const m = today.slice(0, 7), s = ok(+m.slice(0, 4), +m.slice(5), +x[2]); if (s && s >= today) return s; const n = addM(m, 1); return ok(+n.slice(0, 4), +n.slice(5), +x[2]); }],
+  ];
+  for (const [re, f] of rules) {
+    const x = low.match(new RegExp(`${S}${re} kadar(?![${TOK}'’])`)), due = x && f(x), i = x && x.index + x[1].length, cut = x && [i, x.index + x[0].length];
+    if (due && (low.slice(0, cut[0]) + low.slice(cut[1])).trim()) return { due, cut };
+  }
+  return null;
 }
 /* "her pazartesi", "2 günde bir", "her ayın 5'i", "3 ayda bir" */
 function readRepeat(low, today, log, S, E, wd) {

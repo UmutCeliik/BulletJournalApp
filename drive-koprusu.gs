@@ -95,11 +95,13 @@ function postaci() {
     list.push({ id: q.id + '#' + gun, kind: 'entry', text: q.text, type: 'task', status: 'open', priority: q.priority, log: 'day:' + gun, rep: q.id, book: q.book, order: 0 });
   });
   const uygun = list.filter(function (r) {
-    if (r.kind !== 'entry' || r.deleted || r.status !== 'open' || r.type === 'note' || String(r.log).indexOf('day:') !== 0) return false;
+    if (r.kind !== 'entry' || r.deleted || r.status !== 'open' || r.type === 'note') return false;
+    if (r.wait && (!r.waitUntil || r.waitUntil > gun)) return false; // hâlâ cevap bekleniyor
     return !(m.books === 'is' && r.book !== 'is' || m.books === 'ozel' && r.book === 'is');
   });
   const acik = uygun.filter(function (r) {
-    const d = r.log.slice(4); return d === gun || (r.type === 'task' && !r.rep && tasi && d < gun);
+    if (r.log.indexOf('day:') !== 0) return !!r.wait; // dönüş günü gelmiş
+    const d = r.log.slice(4); return d === gun || !!r.wait || (r.type === 'task' && !r.rep && tasi && d < gun);
   }).sort(function (a, b) { return (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (a.order || 0) - (b.order || 0); });
 
   if (m.lead > 0) {
@@ -116,7 +118,7 @@ function postaci() {
   if (kala > 0 && dk >= saat * 60 && dk < saat * 60 + 240) {
     let y = JSON.parse(props.getProperty('yaklasan') || '{}'); if (y.gun !== gun) y = { gun: gun, ids: [] };
     if (!y.bitti) {
-      uygun.filter(function (r) { return r.type === 'event' && fark_(gun, r.log.slice(4)) >= 1 && fark_(gun, r.log.slice(4)) <= kala; })
+      uygun.filter(function (r) { return r.type === 'event' && r.log.indexOf('day:') === 0 && fark_(gun, r.log.slice(4)) >= 1 && fark_(gun, r.log.slice(4)) <= kala; })
         .sort(function (a, b) { return a.log < b.log ? -1 : a.log > b.log ? 1 : (saat_(a.text) || 0) - (saat_(b.text) || 0); })
         .forEach(function (r) {
           if (y.ids.indexOf(r.id) >= 0) return;
@@ -127,17 +129,27 @@ function postaci() {
       y.bitti = true; props.setProperty('yaklasan', JSON.stringify(y)); // gün içinde yeni yazılan için aynı gün mail atılmaz
     }
   }
+  const vade = uygun.filter(function (r) { return r.type === 'task' && r.due && fark_(gun, r.due) <= 3 && acik.indexOf(r) < 0; });
+  const vadeYaz = function (r) { if (!r.due) return ''; const n = fark_(gun, r.due); return n < 0 ? 'son tarihi ' + -n + ' gün geçti' : n === 0 ? 'son gün bugün' : n === 1 ? 'son gün yarın' : n < 8 ? 'son gün ' + tarih_(r.due) : ''; };
+
+  // Akşam uyarısı: kapanmamış tekrarlar ve günün 3 işi
+  const aksam = m.evening === undefined ? 20 : m.evening;
+  if (aksam >= 0 && dk >= aksam * 60 && dk < aksam * 60 + 180 && props.getProperty('aksam') !== gun) {
+    const kalanlar = acik.filter(function (r) { return r.type === 'task' && r.log === 'day:' + gun && (r.rep || r.top === gun); });
+    if (kalanlar.length) gonder_('Akşam: ' + kalanlar.length + ' iş hâlâ açık', '<ul style="margin:0;padding-left:20px">' + kalanlar.map(function (r) { return '<li style="margin:0 0 6px">' + kac_(r.text) + (r.rep ? ' <span style="color:#656b82">tekrar</span>' : ' <span style="color:#656b82">günün 3 işinden</span>') + '</li>'; }).join('') + '</ul>' + (kalanlar.some(function (r) { return r.rep; }) ? '<p>Tekrarlar gün bitince yapılmadı olarak kaydedilir.</p>' : ''), m);
+    props.setProperty('aksam', gun);
+  }
   if (m.hour >= 0 && dk >= m.hour * 60 && dk < m.hour * 60 + 240 && props.getProperty('sabah') !== gun) {
-    if (acik.length) {
+    if (acik.length || vade.length) {
       const isler = acik.filter(function (r) { return r.type === 'task'; }), olay = acik.filter(function (r) { return r.type === 'event'; }).sort(function (a, b) { return (saat_(a.text) === null ? 1e4 : saat_(a.text)) - (saat_(b.text) === null ? 1e4 : saat_(b.text)); });
       const satir = function (r) {
         const yas = r.type === 'task' && r.created ? Math.floor((Date.now() - r.created) / 864e5) : 0;
-        return '<li style="margin:0 0 6px">' + (r.priority ? '<b style="color:#cc2b47">*</b> ' : '') + kac_(r.text) + (yas > 1 ? ' <span style="color:#656b82">' + yas + ' gündür açık</span>' : '') + '</li>';
+        return '<li style="margin:0 0 6px">' + (r.priority ? '<b style="color:#cc2b47">*</b> ' : '') + kac_(r.text) + (yas > 1 ? ' <span style="color:#656b82">' + yas + ' gündür açık</span>' : '') + (vadeYaz(r) ? ' <span style="color:#cc2b47">' + vadeYaz(r) + '</span>' : '') + '</li>';
       };
       const blok = function (ad, l) { return l.length ? '<h3 style="margin:22px 0 8px;font-size:16px">' + ad + '</h3><ul style="margin:0;padding-left:20px">' + l.map(satir).join('') + '</ul>' : ''; };
       const defter = function (l, ad) { return m.books === 'ikisi' && l.some(function (r) { return r.book === 'is'; }) && l.some(function (r) { return r.book !== 'is'; })
         ? blok('Özel, ' + ad, l.filter(function (r) { return r.book !== 'is'; })) + blok('İş, ' + ad, l.filter(function (r) { return r.book === 'is'; })) : blok(ad.charAt(0).toUpperCase() + ad.slice(1), l); };
-      gonder_('Bugün: ' + [isler.length ? isler.length + ' iş' : '', olay.length ? olay.length + ' etkinlik' : ''].filter(String).join(', '), defter(olay, 'etkinlikler') + defter(isler, 'açık işler'), m);
+      gonder_('Bugün: ' + [isler.length ? isler.length + ' iş' : '', olay.length ? olay.length + ' etkinlik' : '', !acik.length ? 'son tarihi yaklaşan ' + vade.length + ' iş' : ''].filter(String).join(', '), defter(olay, 'etkinlikler') + defter(isler, 'açık işler') + defter(vade, 'son tarihi yaklaşanlar'), m);
     }
     props.setProperty('sabah', gun);
   }
@@ -148,7 +160,7 @@ function gonder_(konu, html, m) {
   const link = /^https:\/\/[^"'<>\s]+$/.test(m.url || '') ? '<p style="margin-top:26px"><a href="' + m.url + '" style="color:#3152c8">Defteri aç</a></p>' : '';
   MailApp.sendEmail({ to: adres, subject: String(konu).slice(0, 200), name: 'Bullet Journal', htmlBody: '<div style="font:16px/1.5 Arial,sans-serif;color:#1c2140;max-width:560px">' + html + link + '</div>' });
   const lock = LockService.getScriptLock();
-  try { lock.waitLock(25000); esitle_({ push: [{ id: 'set:mailDurum', kind: 'setting', updated: Date.now(), adres: adres, son: Date.now(), surum: 3 }] }); } finally { lock.releaseLock(); }
+  try { lock.waitLock(25000); esitle_({ push: [{ id: 'set:mailDurum', kind: 'setting', updated: Date.now(), adres: adres, son: Date.now(), surum: 4 }] }); } finally { lock.releaseLock(); }
 }
 // core.js içindeki occurs ile aynı kural
 function tekrar_(r, d) {
